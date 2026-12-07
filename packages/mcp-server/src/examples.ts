@@ -1,4 +1,4 @@
-import { PRESETS } from "@hyperstage/core";
+import { ALL_PRESETS } from "@hyperstage/core";
 import type { GeometrySpec, SceneAST, ScenePreset } from "@hyperstage/core";
 
 export const EXAMPLE_CATEGORIES = ["game", "robotics", "architecture", "cad"] as const;
@@ -11,7 +11,7 @@ export interface SceneExample {
   description: string;
   /** "preset" = one of the built-in showcase presets; "template" = a small hand-written reference scene. */
   source: "preset" | "template";
-  /** Feature tags an agent can scan for (joints, csg, snapTo, triggers, ...). */
+  /** Feature tags an agent can scan for (joints, csg, snapTo, triggers, terrain, prefab-instances, gameplay, ...). */
   features: string[];
   scene: SceneAST;
 }
@@ -63,8 +63,11 @@ function featuresOf(scene: SceneAST): string[] {
     if ("snapTo" in node && node.snapTo !== undefined) features.add("snapTo");
     if ("physics" in node && node.physics?.body === "dynamic") features.add("dynamic-bodies");
     if ("material" in node && typeof node.material === "string") features.add("material-presets");
-    if (node.kind === "capsule" || node.kind === "torus" || node.kind === "gltf") features.add(node.kind);
+    if (node.kind === "capsule" || node.kind === "torus" || node.kind === "gltf" || node.kind === "terrain") features.add(node.kind);
+    if (node.kind === "instance") features.add("prefab-instances");
   }
+  if (Object.keys(scene.prefabs ?? {}).length > 0) features.add("prefab-instances");
+  if (scene.player !== undefined || (scene.entities ?? []).length > 0) features.add("gameplay");
   for (const joint of scene.joints ?? []) {
     features.add(`joint-${joint.type}`);
     if ((joint.type === "revolute" || joint.type === "prismatic") && joint.motorVelocity !== undefined) features.add("motor");
@@ -194,9 +197,9 @@ const TEMPLATES: SceneExample[] = [
   { id: "template-cad-bracket", category: "cad", title: "CAD L-bracket", description: "Millimetre-scale bracket: csg union of plate + upright, then two csg subtract clearance holes. Exports watertight to .stl via hyperstage_export_cad.", source: "template", features: [], scene: cadBracket() },
 ];
 
-/** Every built-in preset (categorised automatically) followed by the hand-written templates. */
+/** Every built-in preset including the playable game presets (categorised automatically) followed by the hand-written templates. */
 export function listExamples(category?: ExampleCategory): SceneExample[] {
-  const fromPresets: SceneExample[] = PRESETS.map((preset) => ({
+  const fromPresets: SceneExample[] = ALL_PRESETS.map((preset) => ({
     id: preset.id,
     category: categoryOfPreset(preset),
     title: preset.title,

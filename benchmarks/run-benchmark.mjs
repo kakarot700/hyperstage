@@ -7,7 +7,7 @@
  *                 compiler (each draft reproduces one common, realistic mistake: half-extent
  *                 confusion, a sign error, a mis-measured anchor, an eyeballed camera ...).
  *   - hyperstage: the same intent expressed with snapTo anchors, then `autoFixScene`
- *                 (deterministic coordinate repair, <= 5 passes).
+ *                 (deterministic coordinate repair, <= 5 fix passes).
  * Every result is scored against the same geometric acceptance checks (contact error in
  * millimetres, joint anchor separation, camera visibility, navigation reachability) plus a
  * clean lint report. Runs fully offline and deterministically.
@@ -336,7 +336,7 @@ const md = [
   `| Pass rate | ${pct(summary.baselinePassRate)} | **${pct(summary.hyperstagePassRate)}** |`,
   `| Median worst-contact error (measurable tasks) | ${summary.baselineMedianErrorMm} mm | **${summary.hyperstageMedianErrorMm} mm** |`,
   `| Median compile (parse + snapTo solve) | n/a | **${summary.medianCompileMs} ms** (budget < ${COMPILE_BUDGET_MS} ms) |`,
-  `| Median full lint (5 passes, 180-tick Rapier rollout) | n/a | ${summary.medianLintMs} ms |`,
+  `| Median full lint (6 passes, 180-tick Rapier rollout) | n/a | ${summary.medianLintMs} ms |`,
   "",
   "| # | Task | Baseline | Baseline error | HyperStage | HyperStage error | Fix passes | Compile |",
   "| --- | --- | --- | --- | --- | --- | --- | --- |",

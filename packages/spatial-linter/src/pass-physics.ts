@@ -18,6 +18,7 @@ import {
 import type { GoalNode, JointSpec, Quat, ResolvedGeometry, ResolvedScene, SceneAST, SceneNodeBase, TriggerSpec, Vec3 } from "@hyperstage/core";
 import { aabbOverlapXZ, contact, lintMeshOf, meshProxyOf, pointAabbDistance, shapeOf } from "./geometry.js";
 import type { RapierModule } from "./rapier-loader.js";
+import { rapierHeightfieldArgs } from "./terrain.js";
 import type { FrameSnapshot, JointFrame, SpatialDiagnostic, TriggerEvent } from "./types.js";
 
 export const PHYSICS_DT = 1 / 60;
@@ -162,6 +163,12 @@ function colliderFor(rapier: RapierModule, g: ResolvedGeometry) {
     if (hull !== null) return hull;
   }
   switch (node.kind) {
+    case "terrain": {
+      // Terrain is always static and axis-aligned: a Rapier heightfield over the same samples and
+      // cell diagonal as the core terrain mesh, centred on the body (heights are body-local).
+      const { nrows, ncols, heights, scale } = rapierHeightfieldArgs(node);
+      return rapier.ColliderDesc.heightfield(nrows, ncols, heights, { x: scale[0], y: scale[1], z: scale[2] });
+    }
     case "sphere":
       return rapier.ColliderDesc.ball(node.radius);
     case "cylinder":

@@ -1,7 +1,36 @@
 import { add, bodyKindOf, roundVec, scale } from "@hyperstage/core";
 import type { ResolvedGeometry, ResolvedScene, SceneNodeBase, Vec3 } from "@hyperstage/core";
 import { contact, lintMeshOf, meshContact, meshProxyOf, shapeOf } from "./geometry.js";
+import { topAt } from "./pass-navmesh.js";
+import { isTerrain, terrainTopAt } from "./terrain.js";
 import type { SpatialDiagnostic } from "./types.js";
+
+const TERRAIN_SAMPLES = 7;
+
+/**
+ * Depth by which `body` sinks below the terrain surface: the largest (surface height - body
+ * underside) over a 7 x 7 sample grid of the body's footprint. 0 when it rests on or above it.
+ */
+export function terrainPenetration(terrain: ResolvedGeometry, body: ResolvedGeometry): number {
+  let depth = 0;
+  const mesh = meshProxyOf(body);
+  for (let i = 0; i < TERRAIN_SAMPLES; i++) {
+    for (let k = 0; k < TERRAIN_SAMPLES; k++) {
+      const fx = (i + 0.5) / TERRAIN_SAMPLES;
+      const fz = (k + 0.5) / TERRAIN_SAMPLES;
+      const x = body.min[0] + (body.max[0] - body.min[0]) * fx;
+      const z = body.min[2] + (body.max[2] - body.min[2]) * fz;
+      const ground = terrainTopAt(terrain, x, z);
+      if (ground === null) continue;
+      let underside: number | null;
+      if (mesh !== null) underside = body.min[1];
+      else underside = topAt(body, x, z)?.bottom ?? null;
+      if (underside === null) continue;
+      depth = Math.max(depth, ground - underside);
+    }
+  }
+  return depth;
+}
 
 /** Flush contacts within 2 mm are legal. */
 export const OVERLAP_TOLERANCE_M = 0.002;
@@ -52,6 +81,30 @@ export function passOverlap(resolved: ResolvedScene): SpatialDiagnostic[] {
         continue;
       }
       if (jointed.has(`${a.id}\u0000${b.id}`)) continue;
+      if (isTerrain(a) || isTerrain(b)) {
+        // Static / kinematic parts resting on or sunk into terrain are intended scene design
+        // (foundations, plinths, ramps); only dynamic bodies must start above the surface.
+        const terrain = isTerrain(a) ? a : b;
+        const body = terrain === a ? b : a;
+        if (bodyKindOf(body.node) !== "dynamic" || isTerrain(body)) continue;
+        const depth = terrainPenetration(terrain, body);
+        if (depth <= OVERLAP_TOLERANCE_M) continue;
+        const delta = roundVec([0, depth, 0]);
+        diagnostics.push({
+          code: "E01_INTERPENETRATION",
+          severity: "error",
+          nodeId: body.id,
+          relatedNodeId: terrain.id,
+          message: `"${body.id}" penetrates terrain "${terrain.id}" by ${(depth * 1000).toFixed(1)} mm`,
+          metrics: { penetrationMeters: Number(depth.toFixed(6)), mtvX: 0, mtvY: delta[1], mtvZ: 0 },
+          suggestedFix: {
+            nodeId: body.id,
+            patch: translatePatch(body, delta),
+            rationale: `Lift dynamic "${body.id}" ${(depth * 1000).toFixed(1)} mm so it rests on the terrain surface.`,
+          },
+        });
+        continue;
+      }
       // Translating along the axis of least AABB overlap separates the boxes (and so the solids),
       // so the true penetration depth can never exceed it: flush contacts skip the narrow phase.
       const aabbOverlap = Math.min(

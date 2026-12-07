@@ -12,6 +12,7 @@ import type { ResolvedGeometry, ResolvedScene } from "./resolver.js";
 import type { CsgOperation, GeometryNode, GeometrySpec, Quat, SceneAST, ShapeSpec, Vec3 } from "./schema.js";
 import { gltfSize, shapeQuaternion } from "./shapes.js";
 import type { Aabb } from "./shapes.js";
+import { terrainRawMesh } from "./terrain.js";
 
 /** Indexed triangle mesh: xyz positions, unit xyz normals, uint32 triangle indices (CCW = outward). */
 export interface TriangleMesh {
@@ -227,6 +228,8 @@ function shapeRaw(spec: ShapeSpec, segments: number): RawMesh {
       return boxRaw(gltfSize(spec).map((v) => Math.abs(v)) as Vec3);
     case "csg":
       return csgRawMesh(spec.operation, placedRaw(spec.base, segments), placedRaw(spec.tool, segments));
+    case "terrain":
+      return terrainRawMesh(spec);
   }
 }
 

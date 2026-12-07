@@ -11,6 +11,7 @@ import {
 import type { AnchorFace, GeometryNode, Quat, SceneAST, SceneNode, SnapRule, Vec3 } from "./schema.js";
 import { isGeometryNode } from "./schema.js";
 import { shapeHalfSize } from "./shapes.js";
+import { expandPrefabs } from "./prefabs.js";
 
 export class AnchorCycleError extends Error {
   readonly cycle: string[];
@@ -50,7 +51,12 @@ export interface ResolvedGeometry {
 }
 
 export interface ResolvedScene {
+  /** The flat scene that was resolved (prefab instances expanded; identical to the input when it had none). */
   scene: SceneAST;
+  /** v3: the scene exactly as authored, before prefab expansion. */
+  sourceScene: SceneAST;
+  /** v3: instance id -> expanded node ids. */
+  instances: Map<string, string[]>;
   /** Scene with every geometry node's absolute position baked in. */
   bakedScene: SceneAST;
   geometry: ResolvedGeometry[];
@@ -88,6 +94,7 @@ export function localHalfSize(node: GeometryNode): Vec3 {
     case "torus":
     case "gltf":
     case "csg":
+    case "terrain":
       return shapeHalfSize(node);
   }
 }
@@ -155,7 +162,9 @@ function findCycle(remaining: Set<string>, targetOf: Map<string, string>, order:
  * Resolves every snapTo relation using Kahn's topological sort and returns
  * world-space transforms and AABBs for all geometry nodes.
  */
-export function resolveScene(scene: SceneAST): ResolvedScene {
+export function resolveScene(sourceScene: SceneAST): ResolvedScene {
+  const expansion = expandPrefabs(sourceScene);
+  const scene = expansion.scene;
   const nodes = scene.nodes;
   const byIdNode = new Map<string, SceneNode>();
   for (const node of nodes) byIdNode.set(node.id, node);
@@ -237,9 +246,21 @@ export function resolveScene(scene: SceneAST): ResolvedScene {
   const declared = nodes.filter(isGeometryNode).map((n) => byId.get(n.id));
   const geometryOrdered = declared.filter((g): g is ResolvedGeometry => g !== undefined);
 
+  const followerPosition = new Map<string, Vec3>();
+  for (const follower of expansion.followers) {
+    const anchor = byId.get(follower.anchorId);
+    if (anchor !== undefined) followerPosition.set(follower.nodeId, roundVec(add(anchor.center, follower.offset)));
+  }
+  if (followerPosition.size > 0) {
+    scene.nodes = nodes.map((node) => {
+      const position = followerPosition.get(node.id);
+      return position !== undefined && node.kind === "light" ? { ...node, position } : node;
+    });
+  }
+
   const bakedScene: SceneAST = {
     ...scene,
-    nodes: nodes.map((node) => {
+    nodes: scene.nodes.map((node) => {
       if (!isGeometryNode(node)) return node;
       const resolved = byId.get(node.id);
       if (resolved === undefined) return node;
@@ -248,7 +269,7 @@ export function resolveScene(scene: SceneAST): ResolvedScene {
     }),
   };
 
-  return { scene, bakedScene, geometry: geometryOrdered, byId, topologicalOrder: order };
+  return { scene, sourceScene, instances: expansion.instances, bakedScene, geometry: geometryOrdered, byId, topologicalOrder: order };
 }
 
 /** Signed per-axis surface clearance between two AABBs (negative = penetration depth on that axis). */

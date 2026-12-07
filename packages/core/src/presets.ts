@@ -1,4 +1,5 @@
 import { csgVilla, motorizedRover, planetaryGearset } from "./presets-v2.js";
+import { chronoCitadel } from "./presets-v3.js";
 import type { SceneAST, SceneNode, Vec3 } from "./schema.js";
 
 export interface ScenePreset {
@@ -288,9 +289,21 @@ function cradleAndDominoes(): SceneAST {
   };
 }
 
+/** v3 Preset 7: the playable action-adventure (Studio tab 7, `hyperstage init --preset 7`). */
+const CHRONO_CITADEL_PRESET: ScenePreset = {
+  id: "chrono-citadel",
+  index: 7,
+  title: "Chrono Citadel \u2014 Complete 3D Action Adventure",
+  description:
+    "Procedural terrain, CSG temple ruins, prefab pillars and torches, 3 patrolling sentinels, 3 energy keys that lower a motorized drawbridge, and third-person blaster combat with HUD and synthesized SFX.",
+  playable: true,
+  category: "game",
+  scene: chronoCitadel(),
+};
+
 /**
- * The 6 v2 showcase presets (Studio tabs 1-6, `hyperstage init --preset 1..6`).
- * Presets 2, 4 and 6 are new in v2; 1, 3 and 5 keep their v1 scenes.
+ * The 7 showcase presets (Studio tabs 1-7, `hyperstage init --preset 1..7`).
+ * Presets 2, 4 and 6 are new in v2, 7 (Chrono Citadel) in v3; 1, 3 and 5 keep their v1 scenes.
  */
 export const PRESETS: ScenePreset[] = [
   {
@@ -347,7 +360,14 @@ export const PRESETS: ScenePreset[] = [
     category: "cad",
     scene: planetaryGearset(),
   },
+  CHRONO_CITADEL_PRESET,
 ];
+
+/** v3 game presets (scenes with a player and gameplay entities); a subset of `PRESETS`. */
+export const GAME_PRESETS: ScenePreset[] = [CHRONO_CITADEL_PRESET];
+
+/** Every numbered showcase preset, 1..7 (kept for v3 pre-release callers; equal to `PRESETS`). */
+export const ALL_PRESETS: ScenePreset[] = PRESETS;
 
 /** v1 presets kept addressable by id for backward compatibility (`getPreset("arch-interior")`). */
 export const LEGACY_PRESETS: ScenePreset[] = [
@@ -380,10 +400,10 @@ export const LEGACY_PRESETS: ScenePreset[] = [
   },
 ];
 
-/** Looks a preset up by its 1-based index or id (v2 presets first, then v1 legacy ids). */
+/** Looks a preset up by its 1-based index or id (v2/v3 presets first, then v1 legacy ids). */
 export function getPreset(idOrIndex: string | number): ScenePreset | undefined {
   return (
-    PRESETS.find((p) => p.id === idOrIndex || p.index === Number(idOrIndex)) ??
+    ALL_PRESETS.find((p) => p.id === idOrIndex || p.index === Number(idOrIndex)) ??
     LEGACY_PRESETS.find((p) => p.id === idOrIndex)
   );
 }

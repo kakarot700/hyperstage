@@ -1,7 +1,7 @@
 import type { ResolvedScene, SceneAST, SceneNode, Vec3 } from "@hyperstage/core";
 import type { LintReport } from "@hyperstage/spatial-linter";
 
-export type TreeIcon = "box" | "sphere" | "cylinder" | "ramp" | "camera" | "light" | "spawn" | "goal";
+export type TreeIcon = "box" | "sphere" | "cylinder" | "ramp" | "camera" | "light" | "spawn" | "goal" | "terrain" | "instance";
 
 export interface TreeRow {
   id: string;
@@ -14,15 +14,21 @@ export interface TreeRow {
   snapFace: string | null;
   /** Number of nodes snapped directly onto this one. */
   childCount: number;
-  /** Diagnostic codes (E01..E04) that name this node. */
+  /** Diagnostic codes (E01..E06) that name this node. */
   errors: string[];
+  /** v3: prefab name of an instance row. */
+  prefab: string | null;
+  /** v3: the instance an expanded prefab child belongs to (its id is `<instance>.<child>`). */
+  instanceOf: string | null;
 }
 
 /**
  * Flattens the scene into an outliner: geometry is nested under its snapTo target
  * (depth-first, authored order among siblings); cameras, lights, spawns and goals follow.
+ * With the resolved scene, each prefab instance lists its expanded nodes (geometry and lights)
+ * one level below it.
  */
-export function buildSceneTree(scene: SceneAST, report: LintReport | null): TreeRow[] {
+export function buildSceneTree(scene: SceneAST, report: LintReport | null, resolved: ResolvedScene | null = null): TreeRow[] {
   const errors = new Map<string, string[]>();
   for (const d of report?.diagnostics ?? []) {
     const code = d.code.slice(0, 3);
@@ -45,6 +51,10 @@ export function buildSceneTree(scene: SceneAST, report: LintReport | null): Tree
       children.set(target, list);
     } else roots.push(node);
   }
+  const expandedNodes = new Map<string, SceneNode>();
+  for (const node of resolved?.scene.nodes ?? []) expandedNodes.set(node.id, node);
+  const expandedOf = (instanceId: string): SceneNode[] =>
+    (resolved?.instances.get(instanceId) ?? []).map((id) => expandedNodes.get(id)).filter((n): n is SceneNode => n !== undefined);
   const rows: TreeRow[] = [];
   const visited = new Set<string>();
   const visit = (node: SceneNode, depth: number) => {
@@ -58,9 +68,27 @@ export function buildSceneTree(scene: SceneAST, report: LintReport | null): Tree
       depth,
       snapTarget: snap?.target ?? null,
       snapFace: snap?.face ?? null,
-      childCount: children.get(node.id)?.length ?? 0,
+      childCount: (children.get(node.id)?.length ?? 0) + (node.kind === "instance" ? expandedOf(node.id).length : 0),
       errors: errors.get(node.id) ?? [],
+      prefab: node.kind === "instance" ? node.prefab : null,
+      instanceOf: null,
     });
+    if (node.kind === "instance") {
+      for (const child of expandedOf(node.id)) {
+        rows.push({
+          id: child.id,
+          kind: child.kind,
+          icon: iconFor(child.kind),
+          depth: depth + 1,
+          snapTarget: null,
+          snapFace: null,
+          childCount: 0,
+          errors: errors.get(child.id) ?? [],
+          prefab: null,
+          instanceOf: node.id,
+        });
+      }
+    }
     for (const child of children.get(node.id) ?? []) visit(child, depth + 1);
   };
   const geometryFirst = [...roots].sort((a, b) => rank(a) - rank(b));
@@ -70,7 +98,7 @@ export function buildSceneTree(scene: SceneAST, report: LintReport | null): Tree
   return rows;
 }
 
-/** v2 solids without a dedicated glyph use the box icon. */
+/** v2 solids without a dedicated glyph use the box icon; terrain and prefab instances have their own. */
 function iconFor(kind: SceneNode["kind"]): TreeIcon {
   return kind === "capsule" || kind === "torus" || kind === "gltf" || kind === "csg" ? "box" : kind;
 }
@@ -85,6 +113,8 @@ function rank(node: SceneNode): number {
     case "torus":
     case "gltf":
     case "csg":
+    case "terrain":
+    case "instance":
       return 0;
     case "spawn":
     case "goal":
@@ -126,7 +156,8 @@ export function inspectNode(
   nodeId: string,
   frameIndex: number,
 ): NodeInspection | null {
-  const node = scene.nodes.find((n) => n.id === nodeId);
+  // Expanded prefab children exist only in the resolved scene.
+  const node = scene.nodes.find((n) => n.id === nodeId) ?? resolved.scene.nodes.find((n) => n.id === nodeId);
   if (node === undefined) return null;
   const geometry = resolved.byId.get(nodeId);
   const physics = "physics" in node ? node.physics : undefined;

@@ -59,7 +59,14 @@ export type CsgOperation = "union" | "subtract" | "intersect";
 /** Constructive solid geometry: `base` (op) `tool`, both placed in the CSG node's local frame. */
 export type CsgShape = { kind: "csg"; operation: CsgOperation; base: GeometrySpec; tool: GeometrySpec };
 
-export type ShapeSpec = BoxShape | SphereShape | CylinderShape | RampShape | CapsuleShape | TorusShape | GltfShape | CsgShape;
+/**
+ * v3 procedural heightmap. `size` = [width (X), maxHeight (Y), depth (Z)]; the node position is the
+ * centre of its bounding box. Heights come from seeded value-noise fBm (`roughness` in [0, 1] is the
+ * octave persistence). `resolution` is the number of grid cells per side (4..128, default 32).
+ */
+export type TerrainShape = { kind: "terrain"; size: Vec3; seed: number; roughness: number; resolution?: number };
+
+export type ShapeSpec = BoxShape | SphereShape | CylinderShape | RampShape | CapsuleShape | TorusShape | GltfShape | CsgShape | TerrainShape;
 
 /** Local placement of a CSG operand inside its parent CSG frame. */
 export interface PlacementSpec {
@@ -78,6 +85,7 @@ export type CapsuleNode = SceneNodeBase & CapsuleShape;
 export type TorusNode = SceneNodeBase & TorusShape;
 export type GltfNode = SceneNodeBase & GltfShape;
 export type CsgNode = SceneNodeBase & CsgShape;
+export type TerrainNode = SceneNodeBase & TerrainShape;
 export type CameraNode = {
   kind: "camera";
   id: string;
@@ -95,7 +103,14 @@ export type LightNode = {
   castShadow?: boolean;
 };
 export type SpawnNode = { kind: "spawn"; id: string; position: Vec3 };
-export type GoalNode = { kind: "goal"; id: string; position: Vec3; radius: number };
+export type GoalNode = {
+  kind: "goal";
+  id: string;
+  position: Vec3;
+  radius: number;
+  /** v3: number of key pickups the player must hold before the goal completes the level. */
+  requiredKeys?: number;
+};
 
 export type GeometryNode =
   | BoxNode
@@ -105,9 +120,31 @@ export type GeometryNode =
   | CapsuleNode
   | TorusNode
   | GltfNode
-  | CsgNode;
+  | CsgNode
+  | TerrainNode;
 
-export type SceneNode = GeometryNode | CameraNode | LightNode | SpawnNode | GoalNode;
+/** Per-child overrides applied when a prefab is instantiated (keyed by prefab child id). */
+export interface InstanceOverride {
+  material?: MaterialInput;
+  physics?: PhysicsSpec;
+}
+
+/**
+ * v3 prefab instance. Expanded by `expandPrefabs` / `resolveScene` into the prefab's nodes with ids
+ * `<instanceId>.<childId>`, transformed by the instance `position` / `rotationDeg`. An instance-level
+ * `snapTo` snaps the prefab's first geometry node; the remaining children keep their relative layout.
+ */
+export type InstanceNode = {
+  kind: "instance";
+  id: string;
+  prefab: string;
+  position?: Vec3;
+  rotationDeg?: Vec3;
+  snapTo?: SnapRule;
+  overrides?: Record<string, InstanceOverride>;
+};
+
+export type SceneNode = GeometryNode | CameraNode | LightNode | SpawnNode | GoalNode | InstanceNode;
 
 export type JointType = "fixed" | "revolute" | "prismatic" | "spherical";
 
@@ -157,6 +194,103 @@ export interface TriggerSpec {
   value?: number | Vec3;
 }
 
+export type CameraMode = "third-person" | "first-person" | "isometric";
+
+export interface WeaponSpec {
+  cooldownMs: number;
+  damage: number;
+  projectileSpeed: number;
+}
+
+/** v3 player controller config. */
+export interface PlayerSpec {
+  /** Id of the spawn node the player starts at. */
+  spawnId: string;
+  /** Ground speed in m/s. */
+  speed: number;
+  /** Upward velocity change (m/s) applied on jump. */
+  jumpImpulse: number;
+  maxHp: number;
+  cameraMode: CameraMode;
+  weapon?: WeaponSpec;
+  /** Character capsule radius (default 0.35 m). */
+  radius?: number;
+  /** Character capsule total height (default 1.7 m). */
+  height?: number;
+}
+
+export type EnemyBehavior = "patrol" | "chase" | "turret";
+export type PickupItem = "health" | "coin" | "key";
+
+/** Autonomous enemy agent. `position` is the centre of its body sphere. */
+export interface EnemyEntity {
+  kind: "enemy";
+  id: string;
+  position: Vec3;
+  behavior: EnemyBehavior;
+  patrolRadius: number;
+  aggroRadius: number;
+  speed: number;
+  maxHp: number;
+  /** Damage per contact hit (patrol/chase) or per projectile (turret). */
+  damage: number;
+  /** Pickup entity id revealed at the enemy's position when it is defeated. */
+  dropItemId?: string;
+  /** Body sphere radius (default 0.5 m). */
+  radius?: number;
+}
+
+export interface PickupEntity {
+  kind: "pickup";
+  id: string;
+  position: Vec3;
+  item: PickupItem;
+  /** health: HP restored, coin: score, key: keys granted (default 1 for key, 25 health, 10 coin). */
+  value?: number;
+  /** Collection radius (default 0.6 m). */
+  radius?: number;
+}
+
+export interface CheckpointEntity {
+  kind: "checkpoint";
+  id: string;
+  position: Vec3;
+  radius: number;
+}
+
+/** Axis-aligned damage volume (lava, spikes) centred on `position`. */
+export interface HazardEntity {
+  kind: "hazard";
+  id: string;
+  position: Vec3;
+  size: Vec3;
+  damagePerSecond: number;
+}
+
+/** Hinge motion of an opening door: rotate about `axis` through world `pivot` by `angleDeg`. */
+export interface DoorHinge {
+  pivot: Vec3;
+  axis: Vec3;
+  angleDeg: number;
+}
+
+/**
+ * Locked door bound to a static geometry node. The node's authored pose is the closed pose; once the
+ * player holds `requiredKeys` keys the door moves to its open pose (hinge rotation then `slide`)
+ * over `openSeconds`.
+ */
+export interface DoorEntity {
+  kind: "door";
+  id: string;
+  nodeId: string;
+  requiredKeys: number;
+  hinge?: DoorHinge;
+  slide?: Vec3;
+  openSeconds?: number;
+}
+
+export type GameEntitySpec = EnemyEntity | PickupEntity | CheckpointEntity | HazardEntity | DoorEntity;
+
 export interface SceneAST {
   name: string;
   gravity: Vec3;
@@ -164,10 +298,17 @@ export interface SceneAST {
   nodes: SceneNode[];
   joints?: JointSpec[];
   triggers?: TriggerSpec[];
+  /** v3: reusable node groups instantiated by `instance` nodes. */
+  prefabs?: Record<string, SceneNode[]>;
+  /** v3: playable character config. */
+  player?: PlayerSpec;
+  /** v3: enemies, pickups, checkpoints, hazards and doors. */
+  entities?: GameEntitySpec[];
 }
 
-export const GEOMETRY_KINDS = ["box", "sphere", "cylinder", "ramp", "capsule", "torus", "gltf", "csg"] as const;
+export const GEOMETRY_KINDS = ["box", "sphere", "cylinder", "ramp", "capsule", "torus", "gltf", "csg", "terrain"] as const;
 export type GeometryKind = (typeof GEOMETRY_KINDS)[number];
+const GEOMETRY_KINDS_LIST: readonly string[] = ["box", "sphere", "cylinder", "ramp", "capsule", "torus", "gltf", "csg", "terrain"];
 
 const finite = z.number().finite();
 const positive = z.number().finite().positive();
@@ -240,6 +381,13 @@ const gltfFields = {
   scale: positiveVec3.optional(),
   fallbackSize: positiveVec3,
 };
+const terrainFields = {
+  kind: z.literal("terrain"),
+  size: positiveVec3,
+  seed: z.number().int().min(0).max(2147483647),
+  roughness: z.number().min(0).max(1),
+  resolution: z.number().int().min(4).max(128).optional(),
+};
 export const CsgOperationSchema: z.ZodType<CsgOperation> = z.enum(["union", "subtract", "intersect"]);
 const placementShape = { position: Vec3Schema.optional(), rotationDeg: Vec3Schema.optional() };
 
@@ -276,6 +424,7 @@ export const CsgNodeSchema = z.strictObject({
   base: GeometrySpecSchema,
   tool: GeometrySpecSchema,
 });
+export const TerrainNodeSchema = z.strictObject({ ...baseShape, ...terrainFields });
 export const CameraNodeSchema = z.strictObject({
   kind: z.literal("camera"),
   id: nodeId,
@@ -302,6 +451,20 @@ export const GoalNodeSchema = z.strictObject({
   id: nodeId,
   position: Vec3Schema,
   radius: positive,
+  requiredKeys: z.number().int().min(0).max(1000).optional(),
+});
+export const InstanceOverrideSchema: z.ZodType<InstanceOverride> = z.strictObject({
+  material: MaterialInputSchema.optional(),
+  physics: PhysicsSpecSchema.optional(),
+});
+export const InstanceNodeSchema = z.strictObject({
+  kind: z.literal("instance"),
+  id: nodeId,
+  prefab: z.string().min(1).max(128),
+  position: Vec3Schema.optional(),
+  rotationDeg: Vec3Schema.optional(),
+  snapTo: SnapRuleSchema.optional(),
+  overrides: z.record(nodeId, InstanceOverrideSchema).optional(),
 });
 
 export const SceneNodeSchema: z.ZodType<SceneNode> = z.discriminatedUnion("kind", [
@@ -317,6 +480,60 @@ export const SceneNodeSchema: z.ZodType<SceneNode> = z.discriminatedUnion("kind"
   LightNodeSchema,
   SpawnNodeSchema,
   GoalNodeSchema,
+  TerrainNodeSchema,
+  InstanceNodeSchema,
+]);
+
+const nonNegative = z.number().finite().min(0);
+export const CameraModeSchema: z.ZodType<CameraMode> = z.enum(["third-person", "first-person", "isometric"]);
+export const WeaponSpecSchema: z.ZodType<WeaponSpec> = z.strictObject({
+  cooldownMs: z.number().finite().min(16).max(60000),
+  damage: positive,
+  projectileSpeed: positive,
+});
+export const PlayerSpecSchema: z.ZodType<PlayerSpec> = z.strictObject({
+  spawnId: nodeId,
+  speed: positive,
+  jumpImpulse: nonNegative,
+  maxHp: positive,
+  cameraMode: CameraModeSchema,
+  weapon: WeaponSpecSchema.optional(),
+  radius: positive.optional(),
+  height: positive.optional(),
+});
+export const GameEntitySpecSchema: z.ZodType<GameEntitySpec> = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("enemy"),
+    id: nodeId,
+    position: Vec3Schema,
+    behavior: z.enum(["patrol", "chase", "turret"]),
+    patrolRadius: nonNegative,
+    aggroRadius: nonNegative,
+    speed: nonNegative,
+    maxHp: positive,
+    damage: nonNegative,
+    dropItemId: nodeId.optional(),
+    radius: positive.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("pickup"),
+    id: nodeId,
+    position: Vec3Schema,
+    item: z.enum(["health", "coin", "key"]),
+    value: positive.optional(),
+    radius: positive.optional(),
+  }),
+  z.strictObject({ kind: z.literal("checkpoint"), id: nodeId, position: Vec3Schema, radius: positive }),
+  z.strictObject({ kind: z.literal("hazard"), id: nodeId, position: Vec3Schema, size: positiveVec3, damagePerSecond: nonNegative }),
+  z.strictObject({
+    kind: z.literal("door"),
+    id: nodeId,
+    nodeId,
+    requiredKeys: z.number().int().min(0).max(1000),
+    hinge: z.strictObject({ pivot: Vec3Schema, axis: Vec3Schema, angleDeg: z.number().min(-360).max(360) }).optional(),
+    slide: Vec3Schema.optional(),
+    openSeconds: positive.optional(),
+  }),
 ]);
 
 const jointBaseShape = { id: nodeId, bodyA: nodeId, bodyB: nodeId, anchorA: Vec3Schema, anchorB: Vec3Schema };
@@ -374,6 +591,116 @@ function checkShape(spec: ShapeSpec, path: (string | number)[], depth: number, r
   }
 }
 
+function checkTerrain(node: TerrainNode, path: (string | number)[], report: IssueSink): void {
+  if (node.rotationDeg !== undefined && node.rotationDeg.some((v) => v !== 0)) {
+    report([...path, "rotationDeg"], `terrain "${node.id}" cannot be rotated (heightfields are always Y-up and axis-aligned)`);
+  }
+  if (node.physics !== undefined && node.physics.body !== "static") {
+    report([...path, "physics", "body"], `terrain "${node.id}" must be a static body`);
+  }
+}
+
+const PREFAB_CHILD_KINDS: ReadonlySet<string> = new Set<string>([...GEOMETRY_KINDS_LIST, "light"]);
+
+function checkPrefabs(scene: SceneAST, report: IssueSink): void {
+  const prefabs = scene.prefabs ?? {};
+  for (const [name, children] of Object.entries(prefabs)) {
+    const ids = new Set<string>();
+    let geometry = 0;
+    children.forEach((child, index) => {
+      const path = ["prefabs", name, index];
+      if (!PREFAB_CHILD_KINDS.has(child.kind)) {
+        report([...path, "kind"], `prefab "${name}" child "${child.id}" is a ${child.kind} node; prefabs may only contain geometry and light nodes`);
+      }
+      if (ids.has(child.id)) report([...path, "id"], `duplicate id "${child.id}" in prefab "${name}"`);
+      ids.add(child.id);
+      if (isGeometryNode(child)) {
+        geometry++;
+        const target = child.snapTo?.target;
+        if (target !== undefined && !children.some((c) => c.id === target && isGeometryNode(c))) {
+          report([...path, "snapTo", "target"], `prefab "${name}" child "${child.id}" snaps to "${target}", which is not a geometry node in the prefab`);
+        }
+        if (child.kind === "terrain") report([...path, "kind"], `prefab "${name}" cannot contain terrain`);
+        else checkShape(child, path, 0, report);
+      }
+    });
+    if (geometry === 0) report(["prefabs", name], `prefab "${name}" has no geometry nodes`);
+  }
+  scene.nodes.forEach((node, index) => {
+    if (node.kind !== "instance") return;
+    const children = prefabs[node.prefab];
+    if (children === undefined) {
+      report(["nodes", index, "prefab"], `instance "${node.id}" references unknown prefab "${node.prefab}"`);
+      return;
+    }
+    for (const key of Object.keys(node.overrides ?? {})) {
+      if (!children.some((c) => c.id === key)) report(["nodes", index, "overrides", key], `instance "${node.id}" overrides unknown prefab child "${key}"`);
+    }
+  });
+}
+
+/** Nodes produced by instance expansion (ids `<instanceId>.<childId>`); used for id validation only. */
+function expandedPrefabNodes(scene: SceneAST): SceneNode[] {
+  const out: SceneNode[] = [];
+  for (const node of scene.nodes) {
+    if (node.kind !== "instance") continue;
+    for (const child of scene.prefabs?.[node.prefab] ?? []) out.push({ ...child, id: `${node.id}.${child.id}` } as SceneNode);
+  }
+  return out;
+}
+
+function checkGameplay(scene: SceneAST, nodesById: Map<string, SceneNode>, seen: Set<string>, report: IssueSink): void {
+  const entities = scene.entities ?? [];
+  const pickups = new Map<string, PickupEntity>();
+  let keyTotal = 0;
+  for (const entity of entities) {
+    if (entity.kind === "pickup") {
+      pickups.set(entity.id, entity);
+      if (entity.item === "key") keyTotal += Math.round(entity.value ?? 1);
+    }
+  }
+  const dropTargets = new Set<string>();
+  let maxRequired = 0;
+  entities.forEach((entity, index) => {
+    const path = ["entities", index];
+    if (seen.has(entity.id)) report([...path, "id"], `duplicate id "${entity.id}" (entity ids share the node/joint/trigger id namespace)`);
+    seen.add(entity.id);
+    switch (entity.kind) {
+      case "enemy":
+        if (entity.dropItemId !== undefined) {
+          if (!pickups.has(entity.dropItemId)) report([...path, "dropItemId"], `enemy "${entity.id}" dropItemId "${entity.dropItemId}" is not a pickup entity`);
+          else if (dropTargets.has(entity.dropItemId)) report([...path, "dropItemId"], `pickup "${entity.dropItemId}" is dropped by more than one enemy`);
+          dropTargets.add(entity.dropItemId);
+        }
+        if (entity.behavior !== "turret" && entity.speed <= 0) report([...path, "speed"], `${entity.behavior} enemy "${entity.id}" needs speed > 0`);
+        break;
+      case "door": {
+        const node = nodesById.get(entity.nodeId);
+        if (node === undefined || !isGeometryNode(node)) report([...path, "nodeId"], `door "${entity.id}" nodeId "${entity.nodeId}" is not a geometry node`);
+        else if (node.kind === "terrain") report([...path, "nodeId"], `door "${entity.id}" cannot be bound to terrain`);
+        else if (bodyKindOf(node) === "dynamic") report([...path, "nodeId"], `door "${entity.id}" node "${entity.nodeId}" must not be a dynamic body`);
+        if (entity.hinge !== undefined && isZeroVec(entity.hinge.axis)) report([...path, "hinge", "axis"], `door "${entity.id}" hinge axis must be non-zero`);
+        if (entity.hinge === undefined && entity.slide === undefined) report(path, `door "${entity.id}" needs a hinge or a slide to open`);
+        maxRequired = Math.max(maxRequired, entity.requiredKeys);
+        break;
+      }
+      default:
+        break;
+    }
+  });
+  for (const node of scene.nodes) if (node.kind === "goal") maxRequired = Math.max(maxRequired, node.requiredKeys ?? 0);
+  if (maxRequired > keyTotal) {
+    report(["entities"], `a door or goal requires ${maxRequired} keys but the level only contains ${keyTotal} key pickups`);
+  }
+  if (scene.player !== undefined) {
+    const spawn = nodesById.get(scene.player.spawnId);
+    if (spawn === undefined || spawn.kind !== "spawn") report(["player", "spawnId"], `player spawnId "${scene.player.spawnId}" is not a spawn node`);
+    const radius = scene.player.radius ?? 0.35;
+    const height = scene.player.height ?? 1.7;
+    if (height < 2 * radius) report(["player", "height"], `player height ${height} must be >= 2 * radius (${2 * radius})`);
+  }
+}
+
 function isZeroVec(v: Vec3): boolean {
   return Math.hypot(v[0], v[1], v[2]) < 1e-9;
 }
@@ -386,11 +713,18 @@ export const SceneASTSchema: z.ZodType<SceneAST> = z
     nodes: z.array(SceneNodeSchema).max(2000),
     joints: z.array(JointSpecSchema).max(500).optional(),
     triggers: z.array(TriggerSpecSchema).max(500).optional(),
+    prefabs: z.record(z.string().min(1).max(128), z.array(SceneNodeSchema).min(1).max(500)).optional(),
+    player: PlayerSpecSchema.optional(),
+    entities: z.array(GameEntitySpecSchema).max(2000).optional(),
   })
   .superRefine((scene, ctx) => {
     const report: IssueSink = (path, message) => ctx.addIssue({ code: "custom", path, message });
     const seen = new Set<string>();
     const nodesById = new Map<string, SceneNode>();
+    checkPrefabs(scene, report);
+    // Ids produced by prefab expansion are addressable by snapTo, joints, triggers and doors.
+    for (const node of expandedPrefabNodes(scene)) nodesById.set(node.id, node);
+    for (const id of nodesById.keys()) seen.add(id);
     scene.nodes.forEach((node, index) => {
       if (seen.has(node.id)) {
         ctx.addIssue({
@@ -419,6 +753,13 @@ export const SceneASTSchema: z.ZodType<SceneAST> = z
         }
       }
       if (isGeometryNode(node)) checkShape(node, ["nodes", index], 0, report);
+      if (node.kind === "terrain") checkTerrain(node, ["nodes", index], report);
+      if (node.kind === "instance" && node.snapTo !== undefined) {
+        if (!seen.has(node.snapTo.target)) report(["nodes", index, "snapTo", "target"], `snapTo target "${node.snapTo.target}" does not exist`);
+        else if (node.snapTo.target === node.id || node.snapTo.target.startsWith(`${node.id}.`)) {
+          report(["nodes", index, "snapTo", "target"], `instance "${node.id}" cannot snap to itself`);
+        }
+      }
     });
 
     const jointsById = new Map<string, JointSpec>();
@@ -502,6 +843,8 @@ export const SceneASTSchema: z.ZodType<SceneAST> = z
         }
       }
     });
+
+    checkGameplay(scene, nodesById, seen, report);
   });
 
 export class SceneValidationError extends Error {
@@ -544,7 +887,7 @@ export function parseSceneJson(json: string): SceneAST {
   return parseScene(raw);
 }
 
-const GEOMETRY_KIND_SET: ReadonlySet<string> = new Set<string>(GEOMETRY_KINDS);
+const GEOMETRY_KIND_SET: ReadonlySet<string> = new Set<string>(GEOMETRY_KINDS_LIST);
 
 export function isGeometryNode(node: SceneNode): node is GeometryNode {
   return GEOMETRY_KIND_SET.has(node.kind);

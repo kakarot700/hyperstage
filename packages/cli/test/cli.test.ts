@@ -70,6 +70,22 @@ describe("hyperstage CLI", () => {
     expect(html.length).toBeGreaterThan(500_000);
   });
 
+  it("init lists all presets and exports preset 7 as a playable game", () => {
+    const help = cli("init", "--help");
+    expect(help.stdout).toContain("7 built-in presets");
+    expect(help.stdout).toContain("7:chrono-citadel");
+    expect(cli("init", p("bad.scene.json"), "--preset", "99").stderr).toContain("7:chrono-citadel");
+    const init = cli("init", p("citadel.scene.json"), "--preset", "7");
+    expect(init.status).toBe(0);
+    expect(init.stdout).toContain("playable game");
+    const r = cli("export", p("citadel.scene.json"), "-o", p("citadel.html"));
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("playable game");
+    const html = readFileSync(join(work, "citadel.html"), "utf8");
+    expect(html).toContain('<meta name="hyperstage-mode" content="game" />');
+    expect(html).toContain('id="hs-game-runtime"');
+  });
+
   it("export picks .glb and .stl from the output extension", () => {
     const glb = cli("export", p("arena.scene.json"), "-o", p("arena.glb"));
     expect(glb.status).toBe(0);

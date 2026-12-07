@@ -23,6 +23,17 @@ The linter steps a deterministic Rapier3D world (`@dimforge/rapier3d-determinist
 | Dominoes | thin boxes (`[0.12, 1, 0.5]`), spacing 0.4-0.55 m, `friction` ~1.0 on dominoes and floor, `allowTip: true`. |
 | Heavy anchors | raise `mass` instead of `restitution`; never exceed `restitution` 1.0 for resting bodies. |
 
+## Terrain (v3)
+
+- `terrain` collides as a Rapier heightfield that matches the mesh surface to < 1 mm. It is a surface with no underside, so terrain must be `static`; dynamic bodies interact with it from above.
+- Rest dynamic props on terrain with `snapTo: { target: terrain, face: "top" }`. That places them on the bounding-box top, so for low spots use an absolute `position` just above the surface and let the rollout settle them, or accept the E01 lift fix.
+- Very rough terrain (`roughness` > 0.7) makes balls and cylinders roll off slopes. Lower `roughness`, raise `friction`, or set a flat box pad.
+
+## Game simulation (v3)
+
+- Play Mode and exported games use a separate deterministic sim at a fixed 1/60 s: a sphere-vs-triangle character controller for the player, simple enemy AI (patrol / chase / turret) and projectiles. It does not run Rapier, so lint physics (180-tick rollout) and gameplay are checked separately: E02 covers props and mechanisms, E04 and E06 cover the player loop.
+- `player.jumpImpulse` around 6-7 m/s clears the 0.5 m step-ups and 2.0 m gaps the navigator assumes; much lower values make the nav-proved route impossible to play.
+
 ## Ramp geometry
 
 - `ramp.size = [length, thickness, width]`, tilted about Z by `angleDeg`. Positive angles raise the +X end.

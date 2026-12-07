@@ -5,14 +5,14 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command, InvalidArgumentError } from "commander";
 import { build } from "esbuild";
-import { PRESETS, compileJsx, exportGlb, exportStl, getPreset, isHyperElement, parseScene, parseSceneJson } from "@hyperstage/core";
+import { ALL_PRESETS, compileJsx, exportGlb, exportStl, getPreset, isGameScene, isHyperElement, parseScene, parseSceneJson } from "@hyperstage/core";
 import type { SceneAST } from "@hyperstage/core";
 import { autoFixScene, lintScene, simulateScene } from "@hyperstage/spatial-linter";
 import type { LintReport, SpatialDiagnostic } from "@hyperstage/spatial-linter";
 import { exportSceneHtml } from "@hyperstage/mcp-server/html-exporter";
 import { loadThreeSources } from "@hyperstage/mcp-server/three-sources";
 
-export const VERSION = "2.0.0";
+export const VERSION = "3.0.0";
 export const EXPORT_FORMATS = ["html", "glb", "stl"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export const AGENT_TARGETS = ["hark", "openhands", "claude", "cursor"] as const;
@@ -92,7 +92,7 @@ function parseIntOption(value: string): number {
 
 function formatDiagnostic(d: SpatialDiagnostic): string {
   const related = d.relatedNodeId ? ` (vs ${d.relatedNodeId})` : "";
-  const rationale = d.suggestedFix?.rationale ?? d.suggestedJointFix?.rationale;
+  const rationale = d.suggestedFix?.rationale ?? d.suggestedJointFix?.rationale ?? d.suggestedEntityFix?.rationale;
   const fix = rationale === undefined ? "" : `\n      fix: ${rationale}`;
   return `  ${d.severity === "error" ? "✖" : "▲"} ${d.code} ${d.nodeId}${related}\n      ${d.message}${fix}`;
 }
@@ -101,7 +101,7 @@ function printReport(name: string, report: LintReport): void {
   out(`${report.valid ? "✔" : "✖"} ${name}: ${report.diagnostics.length} diagnostic(s) in ${report.elapsedMs.toFixed(2)} ms`);
   const p = report.telemetry.passMs;
   out(
-    `  passes: resolve ${p.resolve.toFixed(2)} | E01 ${p.overlap.toFixed(2)} | E02 ${p.physics.toFixed(2)} | E03 ${p.camera.toFixed(2)} | E04 ${p.navmesh.toFixed(2)} ms`,
+    `  passes: resolve ${p.resolve.toFixed(2)} | E01 ${p.overlap.toFixed(2)} | E02 ${p.physics.toFixed(2)} | E03 ${p.camera.toFixed(2)} | E04 ${p.navmesh.toFixed(2)} | E06 ${p.gameplay.toFixed(2)} ms`,
   );
   for (const d of report.diagnostics) out(formatDiagnostic(d));
   for (const note of report.notes ?? []) out(`  note: ${note}`);
@@ -174,23 +174,23 @@ export function buildProgram(): Command {
 
   program
     .command("init")
-    .description("Write a starter scene from one of the 6 built-in presets")
+    .description(`Write a starter scene from one of the ${ALL_PRESETS.length} built-in presets (${ALL_PRESETS.filter((p) => isGameScene(p.scene)).map((p) => p.index).join(", ")} = playable game)`)
     .argument("[file]", "output scene file", "hyperstage.scene.json")
-    .option("-p, --preset <preset>", `preset index (1-${PRESETS.length}) or id`, "1")
+    .option("-p, --preset <preset>", `preset index (1-${ALL_PRESETS.length}) or id: ${ALL_PRESETS.map((p) => `${p.index}:${p.id}`).join(", ")}`, "1")
     .option("-f, --force", "overwrite an existing file", false)
     .action((file: string, opts: { preset: string; force: boolean }) => {
       const preset = getPreset(opts.preset);
-      if (preset === undefined) throw new Error(`Unknown preset "${opts.preset}". Available: ${PRESETS.map((p) => `${p.index}:${p.id}`).join(", ")}`);
+      if (preset === undefined) throw new Error(`Unknown preset "${opts.preset}". Available: ${ALL_PRESETS.map((p) => `${p.index}:${p.id}`).join(", ")}`);
       const path = resolve(file);
       if (existsSync(path) && !opts.force) throw new Error(`${path} already exists (use --force to overwrite)`);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, `${JSON.stringify(preset.scene, null, 2)}\n`);
-      out(`✔ wrote ${path} (preset ${preset.index}: ${preset.title})`);
+      out(`✔ wrote ${path} (preset ${preset.index}: ${preset.title}${isGameScene(preset.scene) ? "; playable game, export it to .html to play" : ""})`);
     });
 
   program
     .command("lint")
-    .description("Run the spatial linter (E01-E05)")
+    .description("Run the spatial linter (E01-E06)")
     .argument("<file>", "scene file (.json, .tsx or .jsx)")
     .option("--json", "print the full LintReport as JSON (frames omitted unless --frames)", false)
     .option("--frames", "include the 180 physics frames in --json output", false)
@@ -254,7 +254,11 @@ export function buildProgram(): Command {
         const report = await lintScene(scene);
         const html = exportSceneHtml({ scene, frames: report.frames, navPath: report.navPath, title: opts.title ?? scene.name, three: loadThreeSources() });
         writeFileSync(target, html);
-        out(`✔ exported ${target} (${(html.length / 1024).toFixed(0)} KiB, ${report.frames.length} frames${report.valid ? "" : `, ${report.diagnostics.length} lint diagnostic(s)`})`);
+        const lintNote = report.valid ? "" : `, ${report.diagnostics.length} lint diagnostic(s)`;
+        const kind = isGameScene(scene)
+          ? "playable game: WASD move, mouse aim, Space jump, click/E fire, C camera, M mute, R respawn"
+          : `${report.frames.length} frames`;
+        out(`✔ exported ${target} (${(html.length / 1024).toFixed(0)} KiB, ${kind}${lintNote})`);
         return;
       }
       const result = format === "glb" ? exportGlb(scene) : exportStl(scene);

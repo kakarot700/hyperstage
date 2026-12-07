@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PRESETS, parseGlb } from "@hyperstage/core";
+import { ALL_PRESETS, PRESETS, parseGlb } from "@hyperstage/core";
 
 interface JsonRpcMessage {
   jsonrpc: string;
@@ -89,7 +89,7 @@ beforeAll(async () => {
     capabilities: {},
     clientInfo: { name: "hyperstage-test", version: "1.0.0" },
   });
-  expect(init.result?.serverInfo).toMatchObject({ name: "hyperstage", version: "2.0.0" });
+  expect(init.result?.serverInfo).toMatchObject({ name: "hyperstage", version: "3.0.0" });
   harness.notify("notifications/initialized");
 });
 
@@ -198,6 +198,19 @@ describe("hyperstage MCP server over stdio", () => {
     expect(structured.html).toContain("Built with HyperStage");
     expect(structured.html).toContain("https://github.com/kakarot700/hyperstage");
     expect(structured.html).not.toMatch(/<script[^>]+src=/);
+    expect((result.structuredContent as { playable: boolean }).playable).toBe(false);
+  });
+
+  it("hyperstage_export_html exports a scene with a player as a playable game", async () => {
+    const preset = ALL_PRESETS.find((p) => p.index === 7);
+    const result = await harness.callTool("hyperstage_export_html", { sceneJson: JSON.stringify(preset?.scene) });
+    const structured = result.structuredContent as { html: string; frameCount: number; playable: boolean };
+    expect(structured.playable).toBe(true);
+    expect(structured.frameCount).toBe(0);
+    expect(structured.html).toContain('<meta name="hyperstage-mode" content="game" />');
+    const examples = (await harness.callTool("hyperstage_get_examples", { category: "game" })).structuredContent as { examples: { id: string; features: string[] }[] };
+    const citadel = examples.examples.find((e) => e.id === "chrono-citadel");
+    expect(citadel?.features).toEqual(expect.arrayContaining(["terrain", "prefab-instances", "gameplay"]));
   });
 
   it("returns isError for domain errors instead of throwing across the protocol", async () => {

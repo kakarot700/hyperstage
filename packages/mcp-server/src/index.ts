@@ -38,7 +38,7 @@ async function guard(run: () => Promise<Record<string, unknown>> | Record<string
   }
 }
 
-export const SERVER_VERSION = "2.0.0";
+export const SERVER_VERSION = "3.0.0";
 
 const sceneJson = z.string().min(2).describe("SceneAST serialized as JSON ({ name, gravity, skyColor, nodes })");
 
@@ -50,7 +50,7 @@ export function createServer(): McpServer {
     {
       title: "Compile & lint a HyperStage scene",
       description:
-        "Validates the SceneAST, resolves snapTo anchors, and runs the 4 deterministic spatial passes (E01 interpenetration, E02 180-tick Rapier stability, E03 camera occlusion, E04 goal reachability). Returns a summary, diagnostics with suggested fixes, and the nav path.",
+        "Validates the SceneAST, resolves snapTo anchors, and runs the deterministic spatial passes (E01 interpenetration, E02 180-tick Rapier stability, E05 joint integrity, E03 camera occlusion, E04 goal reachability with doors closed until reachable keys open them, E06 gameplay loop: enemy ground clearance and overlaps, enough reachable keys for every locked door/goal, player maxHp > 0). Returns a summary, diagnostics with suggested fixes, and the nav path.",
       inputSchema: { sceneJson },
     },
     async (args) => guard(() => compileAndLint(args.sceneJson)),
@@ -91,7 +91,7 @@ export function createServer(): McpServer {
     {
       title: "Export standalone HTML",
       description:
-        "Compiles the scene into one self-contained .html file embedding three.js, OrbitControls, the pre-baked 180-frame Rapier playback and a WASD walk mode.",
+        "Compiles the scene into one self-contained, offline .html file. Scenes with a `player` (e.g. preset 7 Chrono Citadel) export as a playable game: deterministic game simulation, third/first-person/isometric cameras (C), WASD + mouse, jump, blaster, HUD (HP, keys, score, objective), procedural SFX (M mutes), R respawn; `playable` is true and `frameCount` is 0. Other scenes embed three.js, OrbitControls, the pre-baked 180-frame Rapier playback and a WASD walk mode.",
       inputSchema: { sceneJson, title: z.string().min(1).max(200).optional() },
     },
     async (args) => guard(() => exportHtml(args.sceneJson, loadThreeSources(), args.title)),

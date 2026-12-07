@@ -1,4 +1,4 @@
-import { aabbClearance, bodyKindOf, exportGlb, exportStl, parseSceneJson, resolveScene, round6 } from "@hyperstage/core";
+import { aabbClearance, bodyKindOf, exportGlb, exportStl, isGameScene, parseSceneJson, resolveScene, round6 } from "@hyperstage/core";
 import type { SceneAST, Vec3 } from "@hyperstage/core";
 import { computeNavigation, findSpawnGoal, lintScene, simulateScene } from "@hyperstage/spatial-linter";
 import type { LintReport, SpatialDiagnostic } from "@hyperstage/spatial-linter";
@@ -22,12 +22,14 @@ export interface CompileAndLintResult {
   diagnostics: SpatialDiagnostic[];
   navPath: Vec3[];
   telemetry: LintReport["telemetry"];
+  /** v3: key / door progression (game scenes only). */
+  gameplay?: LintReport["gameplay"];
 }
 
 export async function compileAndLint(sceneJson: string): Promise<CompileAndLintResult> {
   const scene = parseSceneJson(sceneJson);
   const report = await lintScene(scene);
-  return {
+  const result: CompileAndLintResult = {
     summary: {
       scene: scene.name,
       valid: report.valid,
@@ -42,6 +44,8 @@ export async function compileAndLint(sceneJson: string): Promise<CompileAndLintR
     navPath: report.navPath,
     telemetry: report.telemetry,
   };
+  if (report.gameplay !== undefined) result.gameplay = report.gameplay;
+  return result;
 }
 
 export interface BoundsEntry {
@@ -160,6 +164,8 @@ export interface ExportHtmlResult {
   title: string;
   bytes: number;
   frameCount: number;
+  /** True when the scene has a `player`: the file is a playable game (own simulation, HUD, SFX) rather than a physics replay. */
+  playable: boolean;
   html: string;
 }
 
@@ -168,7 +174,8 @@ export async function exportHtml(sceneJson: string, three: ThreeSources, title?:
   const report = await lintScene(scene);
   const finalTitle = title ?? scene.name;
   const html = exportSceneHtml({ scene, frames: report.frames, navPath: report.navPath, title: finalTitle, three });
-  return { title: finalTitle, bytes: new TextEncoder().encode(html).length, frameCount: report.frames.length, html };
+  const playable = isGameScene(scene);
+  return { title: finalTitle, bytes: new TextEncoder().encode(html).length, frameCount: playable ? 0 : report.frames.length, playable, html };
 }
 
 export const CAD_FORMATS = ["glb", "stl"] as const;

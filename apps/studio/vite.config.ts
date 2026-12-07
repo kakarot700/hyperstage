@@ -16,6 +16,10 @@ export default defineConfig({
       { find: /^@hyperstage\/core$/, replacement: repo("packages/core/src/index.ts") },
       { find: /^@hyperstage\/spatial-linter$/, replacement: repo("packages/spatial-linter/src/index.ts") },
       { find: /^@hyperstage\/mcp-server\/html-exporter$/, replacement: repo("packages/mcp-server/src/html-exporter.ts") },
+      { find: /^@hyperstage\/mcp-server\/game-view$/, replacement: repo("packages/mcp-server/src/game-view.ts") },
+      // The built ESM bundle is inlined (?raw) into exported game HTML; the source drives Play Mode.
+      { find: /^@hyperstage\/audio\/dist\/(.*)$/, replacement: repo("packages/audio/dist/$1") },
+      { find: /^@hyperstage\/audio$/, replacement: repo("packages/audio/src/index.ts") },
     ],
   },
   build: {

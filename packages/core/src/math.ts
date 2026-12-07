@@ -126,6 +126,29 @@ export function orientedHalfExtents(q: Quat, half: Vec3): Vec3 {
   ];
 }
 
+/** Quaternion to Euler degrees (intrinsic XYZ, matching `quatFromEulerDeg` / three.js). */
+export function eulerDegFromQuat(q: Quat): Vec3 {
+  const [c0, c1, c2] = quatAxes(q);
+  const m11 = c0[0];
+  const m12 = c1[0];
+  const m13 = c2[0];
+  const m22 = c1[1];
+  const m23 = c2[1];
+  const m32 = c1[2];
+  const m33 = c2[2];
+  const y = Math.asin(Math.min(1, Math.max(-1, m13)));
+  let x: number;
+  let z: number;
+  if (Math.abs(m13) < 0.9999999) {
+    x = Math.atan2(-m23, m33);
+    z = Math.atan2(-m12, m11);
+  } else {
+    x = Math.atan2(m32, m22);
+    z = 0;
+  }
+  return [x / DEG2RAD, y / DEG2RAD, z / DEG2RAD];
+}
+
 /** Angle in degrees between the body's local up axis and world +Y. */
 export function tiltDegrees(q: Quat): number {
   const up = quatAxes(q)[1];

@@ -1500,3 +1500,22 @@ code,
 .hs-export-group .hs-btn {
   padding-inline: 10px;
 }
+
+/* v3 Play Mode: the game view fills the viewport above the edit stage. */
+.hs-game-host {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+
+/* Below the game HUD's objective card (top-left), clear of score/keys (top-right). */
+.hs-game-exit {
+  position: absolute;
+  top: 116px;
+  left: 18px;
+  z-index: 6;
+}
+
+.hs-hud[hidden] {
+  display: none;
+}

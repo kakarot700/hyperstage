@@ -5,7 +5,10 @@ import type { ThreeSources } from "./html-exporter.js";
 
 let cached: ThreeSources | null = null;
 
-/** Reads the minified three.js ES module build plus OrbitControls from node_modules (Node only). */
+/**
+ * Reads the minified three.js ES module build plus OrbitControls from node_modules, and the built
+ * `@hyperstage/audio` ESM bundle that game exports inline (Node only).
+ */
 export function loadThreeSources(): ThreeSources {
   if (cached !== null) return cached;
   const require = createRequire(import.meta.url);
@@ -14,6 +17,7 @@ export function loadThreeSources(): ThreeSources {
     core: readFileSync(join(buildDir, "three.core.min.js"), "utf8"),
     module: readFileSync(join(buildDir, "three.module.min.js"), "utf8"),
     orbitControls: readFileSync(join(buildDir, "..", "examples", "jsm", "controls", "OrbitControls.js"), "utf8"),
+    audioEngine: readFileSync(require.resolve("@hyperstage/audio/dist/index.js"), "utf8"),
   };
   return cached;
 }

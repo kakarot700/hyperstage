@@ -9,6 +9,7 @@ import { CodeEditorPane } from "./components/CodeEditorPane";
 import type { EditorMarker } from "./components/CodeEditorPane";
 import { CommandPalette, Keycaps } from "./components/CommandPalette";
 import { DiagnosticsPane } from "./components/DiagnosticsPane";
+import { GameViewport } from "./components/GameViewport";
 import { SceneTree } from "./components/SceneTree";
 import { TimelineBar } from "./components/TimelineBar";
 import { Viewport3D } from "./components/Viewport3D";
@@ -16,12 +17,14 @@ import type { CameraCommand } from "./components/Viewport3D";
 import { isMacPlatform, isTypingTarget } from "./lib/commands";
 import type { Command } from "./lib/commands";
 import { applySuggestedFix, computeFixGhost } from "./lib/fixPreview";
+import { playButtonLabel, playHint, playModeOf } from "./lib/playMode";
+import { presetLabel, presetPositionForKey, presetTabs } from "./lib/presetTabs";
 import { formatScene, lineOfNode, lineOfOffset } from "./lib/sceneText";
 import { detectCollisionEvents } from "./lib/timeline";
 
 export { formatScene };
 
-export const STUDIO_VERSION = "2.0.0";
+export const STUDIO_VERSION = "3.0.0";
 
 interface Compiled {
   scene: SceneAST;
@@ -29,17 +32,17 @@ interface Compiled {
   report: LintReport;
 }
 
+/** three.js sources for the standalone export, plus the built audio engine that game exports inline. */
 async function loadThreeSources() {
-  const [core, module, orbit] = await Promise.all([
+  const [core, module, orbit, audio] = await Promise.all([
     import("three-root/build/three.core.min.js?raw"),
     import("three-root/build/three.module.min.js?raw"),
     import("three-root/examples/jsm/controls/OrbitControls.js?raw"),
+    import("@hyperstage/audio/dist/index.js?raw"),
   ]);
-  return { core: core.default, module: module.default, orbitControls: orbit.default };
+  return { core: core.default, module: module.default, orbitControls: orbit.default, audioEngine: audio.default };
 }
 
-const presetLabel = (title: string): string => title.replace(" -> Auto-Fixed Castle", "");
-const presetTabLabel = (title: string): string => presetLabel(title).split(" ").slice(0, 2).join(" ");
 
 export function App() {
   const [presetIndex, setPresetIndex] = useState(0);
@@ -127,7 +130,10 @@ export function App() {
   // A selection or preview that no longer exists in the recompiled scene is dropped.
   useEffect(() => {
     setPreviewing(null);
-    if (compiled !== null && selectedId !== null && !compiled.scene.nodes.some((n) => n.id === selectedId)) setSelectedId(null);
+    // Expanded prefab children (`<instance>.<child>`) live in the resolved scene.
+    if (compiled !== null && selectedId !== null && !compiled.scene.nodes.some((n) => n.id === selectedId) && !compiled.resolved.scene.nodes.some((n) => n.id === selectedId)) {
+      setSelectedId(null);
+    }
   }, [compiled]);
 
   const loadPreset = useCallback((index: number) => {
@@ -296,7 +302,9 @@ export function App() {
   }, [error, compiled, text]);
 
   const report = compiled?.report ?? null;
-  const hasSpawn = compiled?.scene.nodes.some((n) => n.kind === "spawn") ?? false;
+  const playKind = playModeOf(compiled?.scene ?? null);
+  const hasSpawn = playKind !== "none";
+  const gameActive = walkMode && playKind === "game" && compiled !== null;
   const frameCount = report?.frames.length ?? 0;
   const fixable = report?.diagnostics.some((d) => d.suggestedFix !== undefined || d.suggestedJointFix !== undefined) ?? false;
   const mod = isMacPlatform() ? "⌘" : "Ctrl";
@@ -328,10 +336,16 @@ export function App() {
       { id: "ai", title: "AI Generate scene (BYOK)", group: "File", keys: [], run: () => setByokOpen(true) },
     );
     if (hasSpawn) {
-      list.push({ id: "walk", title: walkMode ? "Exit play mode" : "Enter play mode (WASD)", group: "Spatial", keys: [], run: () => setWalkMode((v) => !v) });
+      list.push({
+        id: "walk",
+        title: walkMode ? "Exit play mode" : playKind === "game" ? "Play game (WASD, click to fire)" : "Enter play mode (WASD)",
+        group: "Spatial",
+        keys: [],
+        run: () => setWalkMode((v) => !v),
+      });
     }
     return list;
-  }, [busy, report, fixable, playing, frameCount, walkMode, xray, trails, navmesh, treeCollapsed, selectedId, compiled, hasSpawn, loadPreset, onAutoFix, togglePlay, focusSelection, requestCamera, onExport]);
+  }, [busy, report, fixable, playing, frameCount, walkMode, xray, trails, navmesh, treeCollapsed, selectedId, compiled, hasSpawn, playKind, loadPreset, onAutoFix, togglePlay, focusSelection, requestCamera, onExport]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -353,9 +367,9 @@ export function App() {
       else if (key === "t") setTrails((v) => !v);
       else if (key === "n") setNavmesh((v) => !v);
       else if (key === "escape") setSelectedId(null);
-      else if (/^[1-9]$/.test(key)) {
-        const index = Number(key) - 1;
-        if (index < PRESETS.length) loadPreset(index);
+      else {
+        const position = presetPositionForKey(key);
+        if (position !== null) loadPreset(position);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -377,18 +391,19 @@ export function App() {
           HyperStage <small data-testid="version">v{STUDIO_VERSION}</small>
         </div>
         <nav className="hs-presets" aria-label="Presets">
-          {PRESETS.map((preset, i) => (
+          {presetTabs().map((tab, i) => (
             <button
-              key={preset.id}
+              key={tab.preset.id}
               type="button"
               className="hs-preset"
               aria-pressed={i === presetIndex}
               onClick={() => loadPreset(i)}
-              title={`${preset.description} (${preset.index})`}
-              data-testid={`preset-${preset.index}`}
+              title={`${tab.preset.description} (${tab.index})`}
+              data-testid={tab.testId}
+              data-category={tab.preset.category}
             >
-              <span className="hs-preset-index">{preset.index}</span>
-              {presetTabLabel(preset.title)}
+              <span className="hs-preset-index">{tab.index}</span>
+              {tab.label}
             </button>
           ))}
         </nav>
@@ -449,7 +464,8 @@ export function App() {
             xray={xray}
             trails={trails}
             navmesh={navmesh}
-            walkMode={walkMode}
+            walkMode={walkMode && playKind === "walk"}
+            suspended={gameActive}
             selectedId={selectedId}
             onSelect={selectNode}
             focusRequest={focusRequest}
@@ -457,7 +473,16 @@ export function App() {
             ghost={ghost}
             onGoalReached={() => setToast("🏁 Goal reached!")}
           />
-          <div className="hs-hud">
+          {gameActive && compiled !== null && <GameViewport resolved={compiled.resolved} onExit={() => setWalkMode(false)} />}
+          {gameActive && (
+            <div className="hs-pill hs-game-exit">
+              <button type="button" className="hs-toggle" data-variant="play" aria-pressed={true} onClick={() => setWalkMode(false)} data-testid="walk-mode">
+                <span className="hs-toggle-dot" />
+                {playButtonLabel(playKind, true)}
+              </button>
+            </div>
+          )}
+          <div className="hs-hud" hidden={gameActive}>
             <div className="hs-pill" role="group" aria-label="Overlays">
               <button type="button" className="hs-toggle" aria-pressed={xray} onClick={() => setXray((v) => !v)} data-testid="toggle-xray" title="X-Ray (X)">
                 <span className="hs-toggle-dot" />
@@ -475,7 +500,7 @@ export function App() {
                 <kbd className="hs-kbd hs-kbd-sm">N</kbd>
               </button>
             </div>
-            {hasSpawn && (
+            {hasSpawn && !gameActive && (
               <div className="hs-pill">
                 <button
                   type="button"
@@ -486,7 +511,7 @@ export function App() {
                   data-testid="walk-mode"
                 >
                   <span className="hs-toggle-dot" />
-                  {walkMode ? "■ EXIT PLAY" : "▶ PLAY · WASD + SPACE"}
+                  {playButtonLabel(playKind, walkMode)}
                 </button>
               </div>
             )}
@@ -499,9 +524,9 @@ export function App() {
               </div>
             )}
           </div>
-          {(toast !== null || walkMode) && (
+          {(toast !== null || (walkMode && !gameActive)) && (
             <div className="hs-hint" data-testid="toast">
-              {toast ?? "WASD move · SPACE jump · drag to orbit"}
+              {toast ?? playHint(playKind)}
             </div>
           )}
         </section>

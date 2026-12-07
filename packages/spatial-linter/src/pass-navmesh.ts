@@ -1,6 +1,7 @@
 import { add, dot, quatAxes, round6, roundVec, scale } from "@hyperstage/core";
 import type { GoalNode, ResolvedGeometry, ResolvedScene, SpawnNode, Vec3 } from "@hyperstage/core";
 import { meshColumnSpans, meshProxyOf, segmentAabb, segmentMesh } from "./geometry.js";
+import { terrainSegmentHit, terrainSurfaceAt } from "./terrain.js";
 import type { SpatialDiagnostic } from "./types.js";
 
 export const NAV_CELL_M = 0.25;
@@ -29,13 +30,19 @@ interface Span {
   owner: number;
 }
 
-interface Column {
+export interface Column {
   heights: number[];
 }
 
 /** Height of the walkable top face of `g` at (x, z), plus the vertical thickness of the body there. */
-function topAt(g: ResolvedGeometry, x: number, z: number): { top: number; bottom: number; walkable: boolean } | null {
+export function topAt(g: ResolvedGeometry, x: number, z: number): { top: number; bottom: number; walkable: boolean } | null {
   const node = g.node;
+  if (node.kind === "terrain") {
+    // Terrain: the exact triangulated surface (same diagonal as the mesh and the Rapier heightfield).
+    const surface = terrainSurfaceAt(g, x, z);
+    if (surface === null) return null;
+    return { top: surface.top, bottom: g.min[1], walkable: surface.normalY >= WALKABLE_COS };
+  }
   if (node.kind === "sphere") {
     const dx = x - g.center[0];
     const dz = z - g.center[2];
@@ -138,18 +145,57 @@ const DIRS: [number, number][] = [
   [-1, -1],
 ];
 
-/** Voxelised walkable-surface navigation with step-up and gap-jump A*. */
-export function computeNavigation(resolved: ResolvedScene, spawn: SpawnNode, goal: GoalNode): NavResult {
-  const geometry = resolved.geometry;
-  let minX = Math.min(spawn.position[0], goal.position[0]);
-  let maxX = Math.max(spawn.position[0], goal.position[0]);
-  let minZ = Math.min(spawn.position[2], goal.position[2]);
-  let maxZ = Math.max(spawn.position[2], goal.position[2]);
+/** A rasterised walkable-surface grid: per column, the sorted heights of clear walkable layers. */
+export interface NavGrid {
+  cell: number;
+  nx: number;
+  nz: number;
+  minX: number;
+  minZ: number;
+  columns: Column[];
+  geometry: readonly ResolvedGeometry[];
+}
+
+const cellCenterX = (grid: NavGrid, ix: number): number => grid.minX + (ix + 0.5) * grid.cell;
+const cellCenterZ = (grid: NavGrid, iz: number): number => grid.minZ + (iz + 0.5) * grid.cell;
+const encodeCell = (grid: NavGrid, ix: number, iz: number, layer: number): number => (ix * grid.nz + iz) * MAX_LAYERS + layer;
+/** Id of layer `layer` of column (ix, iz). */
+export const navCellId = encodeCell;
+function decodeCell(grid: NavGrid, id: number): [number, number, number] {
+  const layer = id % MAX_LAYERS;
+  const c = (id - layer) / MAX_LAYERS;
+  return [Math.floor(c / grid.nz), c % grid.nz, layer];
+}
+
+/** World point (cell centre at the walkable height) of a nav cell id. */
+export function navCellPoint(grid: NavGrid, id: number): Vec3 {
+  const [ix, iz, layer] = decodeCell(grid, id);
+  return [cellCenterX(grid, ix), grid.columns[ix * grid.nz + iz]?.heights[layer] ?? 0, cellCenterZ(grid, iz)];
+}
+
+/** Rasterises `geometry` into a nav grid whose bounds also cover `points`. */
+export function buildNavGrid(geometry: readonly ResolvedGeometry[], points: readonly Vec3[]): NavGrid {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of points) {
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minZ = Math.min(minZ, p[2]);
+    maxZ = Math.max(maxZ, p[2]);
+  }
   for (const g of geometry) {
     minX = Math.min(minX, g.min[0]);
     maxX = Math.max(maxX, g.max[0]);
     minZ = Math.min(minZ, g.min[2]);
     maxZ = Math.max(maxZ, g.max[2]);
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    maxX = 0;
+    minZ = 0;
+    maxZ = 0;
   }
   minX -= NAV_CELL_M;
   minZ -= NAV_CELL_M;
@@ -205,49 +251,134 @@ export function computeNavigation(resolved: ResolvedScene, spawn: SpawnNode, goa
     heights.sort((a, b) => a - b);
     return { heights: heights.slice(0, MAX_LAYERS) };
   });
+  return { cell, nx, nz, minX, minZ, columns, geometry };
+}
 
-  const encode = (ix: number, iz: number, layer: number): number => (ix * nz + iz) * MAX_LAYERS + layer;
-  const decode = (id: number): [number, number, number] => {
-    const layer = id % MAX_LAYERS;
-    const c = (id - layer) / MAX_LAYERS;
-    return [Math.floor(c / nz), c % nz, layer];
-  };
-  const heightOf = (id: number): number => {
-    const [ix, iz, layer] = decode(id);
-    return columns[ix * nz + iz]?.heights[layer] ?? 0;
-  };
-  const pointOf = (id: number): Vec3 => {
-    const [ix, iz] = decode(id);
-    return [cellX(ix), heightOf(id), cellZ(iz)];
-  };
-
-  const locate = (p: Vec3, above: number, below: number): number | null => {
-    const cx = Math.floor((p[0] - minX) / cell);
-    const cz = Math.floor((p[2] - minZ) / cell);
-    let best: number | null = null;
-    let bestScore = Infinity;
-    const radius = Math.ceil(1 / cell);
-    for (let dx = -radius; dx <= radius; dx++) {
-      for (let dz = -radius; dz <= radius; dz++) {
-        const ix = cx + dx;
-        const iz = cz + dz;
-        if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) continue;
-        const heights = columns[ix * nz + iz]?.heights ?? [];
-        heights.forEach((h, layer) => {
-          if (h > p[1] + above || h < p[1] - below) return;
-          const score = Math.hypot(dx * cell, dz * cell) + Math.abs(p[1] - h) * 0.1;
-          if (score < bestScore) {
-            bestScore = score;
-            best = encode(ix, iz, layer);
-          }
-        });
-      }
+/** Nearest nav cell to `p` within 1 m horizontally whose height lies in [p.y - below, p.y + above]. */
+export function locateNavCell(grid: NavGrid, p: Vec3, above: number, below: number): number | null {
+  const { cell, nx, nz } = grid;
+  const cx = Math.floor((p[0] - grid.minX) / cell);
+  const cz = Math.floor((p[2] - grid.minZ) / cell);
+  let best: number | null = null;
+  let bestScore = Infinity;
+  const radius = Math.ceil(1 / cell);
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      const ix = cx + dx;
+      const iz = cz + dz;
+      if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) continue;
+      const heights = grid.columns[ix * nz + iz]?.heights ?? [];
+      heights.forEach((h, layer) => {
+        if (h > p[1] + above || h < p[1] - below) return;
+        const score = Math.hypot(dx * cell, dz * cell) + Math.abs(p[1] - h) * 0.1;
+        if (score < bestScore) {
+          bestScore = score;
+          best = encodeCell(grid, ix, iz, layer);
+        }
+      });
     }
-    return best;
-  };
+  }
+  return best;
+}
 
-  const start = locate(spawn.position, NAV_STEP_M, 3);
-  const cells = nx * nz;
+/** Calls `visit(to, cost)` for every walk / step / drop / gap-jump move out of nav cell `from`. */
+export function forEachNavMove(grid: NavGrid, from: number, visit: (to: number, cost: number) => void): void {
+  const { cell, nx, nz, columns, geometry } = grid;
+  const maxJumpCells = Math.floor(NAV_JUMP_M / cell + 1e-9);
+  const cp = navCellPoint(grid, from);
+  const [ix, iz] = decodeCell(grid, from);
+  const h = cp[1];
+  // A jump is blocked when a solid crosses the torso-height line between take-off and landing.
+  const jumpBlocked = (a: Vec3, b: Vec3): boolean => {
+    const delta: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    for (const g of geometry) {
+      const boxT = segmentAabb(a, delta, add(g.min, [1e-4, 1e-4, 1e-4]), add(g.max, [-1e-4, -1e-4, -1e-4]));
+      if (boxT === null) continue;
+      const mesh = meshProxyOf(g);
+      const t = mesh === null ? (g.node.kind === "terrain" ? terrainSegmentHit(g, a, delta) : boxT) : segmentMesh(a, delta, mesh);
+      if (t !== null && t < 1) return true;
+    }
+    return false;
+  };
+  for (const [dx, dz] of DIRS) {
+    const stepLen = Math.hypot(dx, dz) * cell;
+    // Walk / step-up / drop-down to the adjacent column.
+    const ax = ix + dx;
+    const az = iz + dz;
+    let adjacentSupport = false;
+    if (ax >= 0 && az >= 0 && ax < nx && az < nz) {
+      const heights = columns[ax * nz + az]?.heights ?? [];
+      heights.forEach((h2, layer) => {
+        const rise = h2 - h;
+        if (rise <= NAV_STEP_M && -rise <= NAV_MAX_DROP_M) {
+          if (Math.abs(rise) <= NAV_STEP_M) adjacentSupport = true;
+          visit(encodeCell(grid, ax, az, layer), stepLen + Math.abs(rise));
+        }
+      });
+    }
+    if (adjacentSupport) continue;
+    // Gap jump: horizontal gaps up to 2.0 m with landing at most 0.5 m higher.
+    for (let k = 2; k <= maxJumpCells; k++) {
+      const jx = ix + dx * k;
+      const jz = iz + dz * k;
+      if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) break;
+      if (Math.hypot(dx * k, dz * k) * cell > NAV_JUMP_M + 1e-9) break;
+      const between = columns[(ix + dx * (k - 1)) * nz + (iz + dz * (k - 1))]?.heights ?? [];
+      if (between.some((hb) => hb > h + NAV_STEP_M && hb < h + NAV_CLEARANCE_M)) break;
+      const heights = columns[jx * nz + jz]?.heights ?? [];
+      let landed = false;
+      heights.forEach((h2, layer) => {
+        const rise = h2 - h;
+        if (
+          Math.abs(rise) <= NAV_STEP_M &&
+          !jumpBlocked([cp[0], h + JUMP_TORSO_M, cp[2]], [cellCenterX(grid, jx), Math.max(h, h2) + JUMP_TORSO_M, cellCenterZ(grid, jz)])
+        ) {
+          landed = true;
+          visit(encodeCell(grid, jx, jz, layer), Math.hypot(dx * k, dz * k) * cell * 1.5 + Math.abs(rise));
+        }
+      });
+      if (landed) break;
+    }
+  }
+}
+
+/** Every nav cell reachable from `start` (flood fill over the same moves the A* uses), in visit order. */
+export function navReachableCells(grid: NavGrid, start: number): Set<number> {
+  const seen = new Set<number>([start]);
+  const queue: number[] = [start];
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
+    if (current === undefined) break;
+    forEachNavMove(grid, current, (to) => {
+      if (seen.has(to)) return;
+      seen.add(to);
+      queue.push(to);
+    });
+  }
+  return seen;
+}
+
+/** Locates the spawn cell with the same tolerances as the E04 pass. */
+export function locateSpawnCell(grid: NavGrid, spawn: Vec3): number | null {
+  return locateNavCell(grid, spawn, NAV_STEP_M, 3);
+}
+
+/** Voxelised walkable-surface navigation with step-up and gap-jump A*. */
+export function computeNavigation(
+  resolved: ResolvedScene,
+  spawn: SpawnNode,
+  goal: GoalNode,
+  geometry: readonly ResolvedGeometry[] = resolved.geometry,
+): NavResult {
+  return navigateOnGrid(buildNavGrid(geometry, [spawn.position, goal.position]), spawn, goal);
+}
+
+/** A* from `spawn` to `goal` over a prebuilt nav grid. */
+export function navigateOnGrid(grid: NavGrid, spawn: SpawnNode, goal: GoalNode): NavResult {
+  const cell = grid.cell;
+  const pointOf = (id: number): Vec3 => navCellPoint(grid, id);
+  const start = locateSpawnCell(grid, spawn.position);
+  const cells = grid.nx * grid.nz;
   if (start === null) {
     return { reachable: false, pathLengthMeters: 0, waypoints: [], closestReachable: null, cells };
   }
@@ -270,8 +401,6 @@ export function computeNavigation(resolved: ResolvedScene, spawn: SpawnNode, goa
   let found: number | null = null;
   let closest = start;
   let closestDist = Infinity;
-  const maxJumpCells = Math.floor(NAV_JUMP_M / cell + 1e-9);
-
   const relax = (from: number, to: number, cost: number): void => {
     if (closed.has(to)) return;
     const tentative = (gScore.get(from) ?? Infinity) + cost;
@@ -280,19 +409,6 @@ export function computeNavigation(resolved: ResolvedScene, spawn: SpawnNode, goa
       cameFrom.set(to, from);
       open.push(to, tentative + heuristic(to));
     }
-  };
-
-  // A jump is blocked when a solid crosses the torso-height line between take-off and landing.
-  const jumpBlocked = (from: Vec3, to: Vec3): boolean => {
-    const delta: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    for (const g of geometry) {
-      const boxT = segmentAabb(from, delta, add(g.min, [1e-4, 1e-4, 1e-4]), add(g.max, [-1e-4, -1e-4, -1e-4]));
-      if (boxT === null) continue;
-      const mesh = meshProxyOf(g);
-      const t = mesh === null ? boxT : segmentMesh(from, delta, mesh);
-      if (t !== null && t < 1) return true;
-    }
-    return false;
   };
 
   while (open.size > 0) {
@@ -310,45 +426,7 @@ export function computeNavigation(resolved: ResolvedScene, spawn: SpawnNode, goa
       found = current;
       break;
     }
-    const [ix, iz] = decode(current);
-    const h = cp[1];
-    for (const [dx, dz] of DIRS) {
-      const stepLen = Math.hypot(dx, dz) * cell;
-      // Walk / step-up / drop-down to the adjacent column.
-      const ax = ix + dx;
-      const az = iz + dz;
-      let adjacentSupport = false;
-      if (ax >= 0 && az >= 0 && ax < nx && az < nz) {
-        const heights = columns[ax * nz + az]?.heights ?? [];
-        heights.forEach((h2, layer) => {
-          const rise = h2 - h;
-          if (rise <= NAV_STEP_M && -rise <= NAV_MAX_DROP_M) {
-            if (Math.abs(rise) <= NAV_STEP_M) adjacentSupport = true;
-            relax(current, encode(ax, az, layer), stepLen + Math.abs(rise));
-          }
-        });
-      }
-      if (adjacentSupport) continue;
-      // Gap jump: horizontal gaps up to 2.0 m with landing at most 0.5 m higher.
-      for (let k = 2; k <= maxJumpCells; k++) {
-        const jx = ix + dx * k;
-        const jz = iz + dz * k;
-        if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) break;
-        if (Math.hypot(dx * k, dz * k) * cell > NAV_JUMP_M + 1e-9) break;
-        const between = columns[(ix + dx * (k - 1)) * nz + (iz + dz * (k - 1))]?.heights ?? [];
-        if (between.some((hb) => hb > h + NAV_STEP_M && hb < h + NAV_CLEARANCE_M)) break;
-        const heights = columns[jx * nz + jz]?.heights ?? [];
-        let landed = false;
-        heights.forEach((h2, layer) => {
-          const rise = h2 - h;
-          if (Math.abs(rise) <= NAV_STEP_M && !jumpBlocked([cp[0], h + JUMP_TORSO_M, cp[2]], [cellX(jx), Math.max(h, h2) + JUMP_TORSO_M, cellZ(jz)])) {
-            landed = true;
-            relax(current, encode(jx, jz, layer), Math.hypot(dx * k, dz * k) * cell * 1.5 + Math.abs(rise));
-          }
-        });
-        if (landed) break;
-      }
-    }
+    forEachNavMove(grid, current, (to, cost) => relax(current, to, cost));
   }
 
   const closestPoint = pointOf(closest);
@@ -400,11 +478,14 @@ export function findSpawnGoal(resolved: ResolvedScene): { spawn: SpawnNode; goal
   return spawn !== undefined && goal !== undefined ? { spawn, goal } : null;
 }
 
-/** Pass 4 (E04_UNREACHABLE_GOAL). */
-export function passNavmesh(resolved: ResolvedScene): { diagnostics: SpatialDiagnostic[]; navPath: Vec3[]; cells: number } {
+/**
+ * Pass 4 (E04_UNREACHABLE_GOAL). Game scenes pass the progression grid: terrain-following, with
+ * every door the reachable keys unlock in its open pose and every other door closed.
+ */
+export function passNavmesh(resolved: ResolvedScene, grid?: NavGrid): { diagnostics: SpatialDiagnostic[]; navPath: Vec3[]; cells: number } {
   const pair = findSpawnGoal(resolved);
   if (pair === null) return { diagnostics: [], navPath: [], cells: 0 };
-  const nav = computeNavigation(resolved, pair.spawn, pair.goal);
+  const nav = grid === undefined ? computeNavigation(resolved, pair.spawn, pair.goal) : navigateOnGrid(grid, pair.spawn, pair.goal);
   if (nav.reachable) return { diagnostics: [], navPath: nav.waypoints, cells: nav.cells };
   const closest = nav.closestReachable;
   const diagnostic: SpatialDiagnostic = {
@@ -435,4 +516,17 @@ export function passNavmesh(resolved: ResolvedScene): { diagnostics: SpatialDiag
     };
   }
   return { diagnostics: [diagnostic], navPath: [], cells: nav.cells };
+}
+
+/** Solid vertical intervals of body `g` in the column through world (x, z), with walkable flags. */
+export function columnSurfaces(g: ResolvedGeometry, x: number, z: number): { top: number; bottom: number; walkable: boolean }[] {
+  if (x < g.min[0] || x > g.max[0] || z < g.min[2] || z > g.max[2]) return [];
+  const mesh = meshProxyOf(g);
+  if (mesh !== null) {
+    const size = 0.01;
+    const spans = meshColumnSpans(mesh, x - size / 2, z - size / 2, size, 1, 1).get(0) ?? [];
+    return spans.map((s) => ({ top: s.top, bottom: s.bottom, walkable: s.topNormalY >= WALKABLE_COS }));
+  }
+  const s = topAt(g, x, z);
+  return s === null ? [] : [s];
 }

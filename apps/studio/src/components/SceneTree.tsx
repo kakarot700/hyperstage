@@ -40,6 +40,19 @@ function NodeIcon({ icon }: { icon: TreeIcon }) {
           <path d="M3.4 3.8v8.4c0 1 2 1.8 4.6 1.8s4.6-.8 4.6-1.8V3.8" />
         </svg>
       );
+    case "terrain":
+      return (
+        <svg {...common}>
+          <path d="M1.4 12.6 5.2 6.4l2.6 3.4 2.2-2.6 4.6 5.4z" />
+        </svg>
+      );
+    case "instance":
+      return (
+        <svg {...common}>
+          <rect x="1.8" y="1.8" width="7.6" height="7.6" rx="1.2" />
+          <path d="M6.6 14.2h6.4a1.2 1.2 0 0 0 1.2-1.2V6.6" strokeDasharray="1.6 1.4" />
+        </svg>
+      );
     case "ramp":
       return (
         <svg {...common}>
@@ -81,7 +94,7 @@ const vec = (v: Vec3 | null): string => (v === null ? "—" : `[${v.map((x) => x
 
 /** Collapsible outliner (snapTo hierarchy) with a live Properties Inspector for the selection. */
 export function SceneTree({ scene, resolved, report, frameIndex, selectedId, collapsed, onCollapsedChange, onSelect, onFocus }: SceneTreeProps) {
-  const rows = useMemo(() => (scene === null ? [] : buildSceneTree(scene, report)), [scene, report]);
+  const rows = useMemo(() => (scene === null ? [] : buildSceneTree(scene, report, resolved)), [scene, report, resolved]);
   const inspection = useMemo(() => {
     if (scene === null || resolved === null || selectedId === null) return null;
     try {
@@ -123,13 +136,23 @@ export function SceneTree({ scene, resolved, report, frameIndex, selectedId, col
             style={{ paddingLeft: 6 + row.depth * 14 }}
             onClick={() => onSelect(row.id)}
             onDoubleClick={() => onFocus(row.id)}
-            title={row.snapTarget !== null ? `${row.id} → snapTo ${row.snapTarget}.${row.snapFace ?? ""}` : row.id}
+            title={
+              row.snapTarget !== null
+                ? `${row.id} → snapTo ${row.snapTarget}.${row.snapFace ?? ""}`
+                : row.prefab !== null
+                  ? `${row.id} → prefab ${row.prefab}`
+                  : row.instanceOf !== null
+                    ? `${row.id} (expanded from ${row.instanceOf})`
+                    : row.id
+            }
+            data-instance-of={row.instanceOf ?? undefined}
             data-testid={`tree-${row.id}`}
           >
             {row.depth > 0 && <span className="hs-tree-chain">↳</span>}
             <NodeIcon icon={row.icon} />
             <span className="hs-tree-name">{row.id}</span>
             {row.snapFace !== null && <span className="hs-tree-snap">.{row.snapFace}</span>}
+            {row.prefab !== null && <span className="hs-tree-snap">⟨{row.prefab}⟩</span>}
             {row.errors.length > 0 && <span className="hs-tree-err">{row.errors.join(" ")}</span>}
           </button>
         ))}

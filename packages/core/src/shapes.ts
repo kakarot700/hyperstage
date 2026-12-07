@@ -74,6 +74,8 @@ export function shapeLocalBounds(spec: ShapeSpec): Aabb {
       const size = gltfSize(spec);
       return symmetric([Math.abs(size[0]) / 2, Math.abs(size[1]) / 2, Math.abs(size[2]) / 2]);
     }
+    case "terrain":
+      return symmetric([spec.size[0] / 2, spec.size[1] / 2, spec.size[2] / 2]);
     case "csg": {
       const a = placedBounds(spec.base);
       const b = placedBounds(spec.tool);

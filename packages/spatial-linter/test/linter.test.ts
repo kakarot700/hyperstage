@@ -4,11 +4,14 @@ import type { SceneAST, SceneNode } from "@hyperstage/core";
 import { autoFixScene, getRapier, lintScene } from "@hyperstage/spatial-linter";
 import type { DiagnosticCode, LintReport } from "@hyperstage/spatial-linter";
 
+const COMPILER_LINT_BUDGET_MS = 500;
+const GAME_LINT_BUDGET_MS = 6000;
+
 const scene = (name: string, nodes: SceneNode[]): SceneAST => ({ name, gravity: [0, -9.81, 0], skyColor: "#08090A", nodes });
 const ground: SceneNode = { id: "ground", kind: "box", size: [20, 0.5, 20], position: [0, -0.25, 0] };
 const codes = (report: LintReport): DiagnosticCode[] => report.diagnostics.map((d) => d.code);
 
-type V1Code = Exclude<DiagnosticCode, "E05_BROKEN_JOINT">;
+type V1Code = Exclude<DiagnosticCode, "E05_BROKEN_JOINT" | "E06_BROKEN_GAMEPLAY_LOOP">;
 
 const fixtures: Record<V1Code, SceneAST> = {
   E01_INTERPENETRATION: scene("e01", [
@@ -142,13 +145,13 @@ describe("presets", () => {
   }
 
   it("lints every preset quickly once warm (telemetry is reported)", async () => {
-    const timings: number[] = [];
     for (const preset of PRESETS) {
       const report = await lintScene(preset.scene);
-      timings.push(report.elapsedMs);
       expect(report.telemetry.ticks).toBe(180);
+      // Generous ceilings for shared CI machines; real timings are printed by `hyperstage lint`.
+      // Game scenes also run the gameplay pass (door/key progression floods a terrain nav grid).
+      const budgetMs = preset.scene.player !== undefined ? GAME_LINT_BUDGET_MS : COMPILER_LINT_BUDGET_MS;
+      expect(report.elapsedMs, `preset ${preset.index} lint ${report.elapsedMs.toFixed(0)} ms`).toBeLessThan(budgetMs);
     }
-    // Generous ceiling for shared CI machines; real timings are printed by `hyperstage lint`.
-    expect(Math.max(...timings)).toBeLessThan(500);
-  });
+  }, 30000);
 });

@@ -8,7 +8,7 @@ export const MAX_FIX_PASSES = 5;
 export interface AppliedFix {
   pass: number;
   code: DiagnosticCode;
-  /** Patched node id, or the joint id for E05 anchor repairs. */
+  /** Patched node id, the joint id for E05 anchor repairs, or the entity id for E06 entity repairs. */
   nodeId: string;
   rationale: string;
 }
@@ -26,6 +26,7 @@ const PRIORITY: DiagnosticCode[] = [
   "E01_INTERPENETRATION",
   "E05_BROKEN_JOINT",
   "E02_UNSTABLE_PHYSICS",
+  "E06_BROKEN_GAMEPLAY_LOOP",
   "E03_CAMERA_OCCLUSION",
   "E04_UNREACHABLE_GOAL",
 ];
@@ -42,7 +43,7 @@ function applyPatch(node: SceneNode, patch: NonNullable<SpatialDiagnostic["sugge
 }
 
 /**
- * Deterministic coordinate repair: applies the suggested fixes of the
+ * Deterministic coordinate repair (node, joint-anchor and E06 entity patches): applies the suggested fixes of the
  * highest-priority diagnostic class present, re-lints, and repeats for up to
  * 5 passes until the report is valid.
  */
@@ -53,13 +54,26 @@ export async function autoFixScene(input: SceneAST | unknown, options: LintOptio
   const applied: AppliedFix[] = [];
   let passes = 0;
   while (!report.valid && passes < MAX_FIX_PASSES) {
-    const fixable = report.diagnostics.filter((d) => d.suggestedFix !== undefined || d.suggestedJointFix !== undefined);
+    const fixable = report.diagnostics.filter(
+      (d) => d.suggestedFix !== undefined || d.suggestedJointFix !== undefined || d.suggestedEntityFix !== undefined,
+    );
     const code = PRIORITY.find((c) => fixable.some((d) => d.code === c));
     if (code === undefined) break;
     passes++;
     const patched = new Set<string>();
     const nodes = [...scene.nodes];
     const joints = [...(scene.joints ?? [])];
+    const entities = [...(scene.entities ?? [])];
+    for (const diagnostic of fixable) {
+      const entityFix = diagnostic.suggestedEntityFix;
+      if (diagnostic.code !== code || entityFix === undefined || patched.has(entityFix.entityId)) continue;
+      const index = entities.findIndex((e) => e.id === entityFix.entityId);
+      const entity = entities[index];
+      if (entity === undefined || entity.kind === "door") continue;
+      entities[index] = { ...entity, position: entityFix.patch.position };
+      patched.add(entityFix.entityId);
+      applied.push({ pass: passes, code, nodeId: entityFix.entityId, rationale: entityFix.rationale });
+    }
     for (const diagnostic of fixable) {
       const jointFix = diagnostic.suggestedJointFix;
       if (diagnostic.code !== code || jointFix === undefined || patched.has(jointFix.jointId)) continue;
@@ -80,7 +94,10 @@ export async function autoFixScene(input: SceneAST | unknown, options: LintOptio
       patched.add(fix.nodeId);
       applied.push({ pass: passes, code, nodeId: fix.nodeId, rationale: fix.rationale });
     }
-    scene = parseScene(scene.joints === undefined ? { ...scene, nodes } : { ...scene, nodes, joints });
+    const next: SceneAST = { ...scene, nodes };
+    if (scene.joints !== undefined) next.joints = joints;
+    if (scene.entities !== undefined) next.entities = entities;
+    scene = parseScene(next);
     report = await lintScene(scene, options);
   }
   return { scene, report, initialReport, passes, applied };

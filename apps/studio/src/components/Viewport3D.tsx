@@ -28,6 +28,8 @@ export interface Viewport3DProps {
   trails: boolean;
   navmesh: boolean;
   walkMode: boolean;
+  /** v3: the game view is playing over the stage; stop rendering the edit viewport meanwhile. */
+  suspended?: boolean;
   selectedId: string | null;
   onSelect: (nodeId: string | null) => void;
   /** Fly the camera to a node; `nonce` changes on every request. */
@@ -80,7 +82,7 @@ function easeOutBack(t: number): number {
 }
 
 function isGeometryNode(node: SceneNode): node is GeometryNode {
-  return node.kind !== "camera" && node.kind !== "light" && node.kind !== "spawn" && node.kind !== "goal";
+  return node.kind !== "camera" && node.kind !== "light" && node.kind !== "spawn" && node.kind !== "goal" && node.kind !== "instance";
 }
 
 function geometryFor(node: GeometryNode): THREE.BufferGeometry {
@@ -95,7 +97,8 @@ function geometryFor(node: GeometryNode): THREE.BufferGeometry {
     case "capsule":
     case "torus":
     case "gltf":
-    case "csg": {
+    case "csg":
+    case "terrain": {
       const mesh = buildShapeMesh(node, { segments: 40 });
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
@@ -243,6 +246,7 @@ class StageController {
   private last = performance.now();
   private goalReachedFired = false;
   private disposed = false;
+  private suspended = false;
   gravityY = -9.81;
   onGoalReached: (() => void) | undefined;
   onSelect: ((id: string | null) => void) | undefined;
@@ -439,15 +443,22 @@ class StageController {
   /** Smoothly frames a node, keeping the current viewing direction. */
   focusNode(nodeId: string): void {
     const mesh = this.meshes.get(nodeId);
+    const instanceMeshes = (this.resolved?.instances.get(nodeId) ?? []).map((id) => this.meshes.get(id)).filter((m): m is THREE.Mesh => m !== undefined);
     let center: THREE.Vector3;
     let radius: number;
-    if (mesh !== undefined) {
+    if (mesh === undefined && instanceMeshes.length > 0) {
+      const box = new THREE.Box3();
+      for (const m of instanceMeshes) box.expandByObject(m, true);
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      center = sphere.center;
+      radius = Math.max(0.35, sphere.radius);
+    } else if (mesh !== undefined) {
       const sphere = new THREE.Box3().setFromObject(mesh, true).getBoundingSphere(new THREE.Sphere());
       center = sphere.center;
       radius = Math.max(0.35, sphere.radius);
     } else {
       const node = this.sceneAst?.nodes.find((n) => n.id === nodeId);
-      if (node === undefined || isGeometryNode(node)) return;
+      if (node === undefined || isGeometryNode(node) || node.kind === "instance") return;
       center = toV(node.position);
       radius = node.kind === "goal" ? Math.max(0.6, node.radius) : 0.8;
     }
@@ -474,7 +485,8 @@ class StageController {
     this.home.clear();
     this.goal = null;
     this.goalRing = null;
-    this.sceneAst = scene;
+    // Node lookups (focus, selection, cameras) use the expanded scene so prefab children resolve.
+    this.sceneAst = resolved?.scene ?? scene;
     this.resolved = resolved;
     if (scene === null || resolved === null) return;
 
@@ -523,7 +535,8 @@ class StageController {
       this.meshes.set(g.id, mesh);
     }
 
-    for (const node of scene.nodes) {
+    // The expanded scene: prefab lights (torches) render with their instances.
+    for (const node of resolved.scene.nodes) {
       if (node.kind === "light") this.addLight(node);
       if (node.kind === "spawn") this.addSpawn(node);
       if (node.kind === "goal") this.addGoal(node);
@@ -771,7 +784,9 @@ class StageController {
     const id = this.selected;
     if (id === null) return;
     const mesh = this.meshes.get(id);
-    if (mesh !== undefined) {
+    // A prefab instance outlines every mesh it expanded into.
+    const outlined = mesh !== undefined ? [mesh] : (this.resolved?.instances.get(id) ?? []).map((child) => this.meshes.get(child)).filter((m): m is THREE.Mesh => m !== undefined);
+    for (const mesh of outlined) {
       const holder = new THREE.Group();
       holder.name = "selection";
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25), new THREE.LineBasicMaterial({ color: HDR.indigo, depthTest: false, transparent: true }));
@@ -780,10 +795,10 @@ class StageController {
       hull.scale.setScalar(1.045);
       holder.add(hull, edges);
       mesh.add(holder);
-      return;
     }
+    if (outlined.length > 0) return;
     const node = this.sceneAst?.nodes.find((n) => n.id === id);
-    if (node === undefined || isGeometryNode(node)) return;
+    if (node === undefined || isGeometryNode(node) || node.kind === "instance") return;
     const marker = new THREE.Mesh(new THREE.SphereGeometry(node.kind === "goal" ? node.radius + 0.25 : 0.45, 20, 12), new THREE.MeshBasicMaterial({ color: HDR.indigo, wireframe: true, transparent: true, opacity: 0.8 }));
     marker.position.copy(toV(node.position));
     this.selectionGroup.add(marker);
@@ -889,7 +904,7 @@ class StageController {
   }
 
   private readonly loop = (now: number): void => {
-    if (this.disposed) return;
+    if (this.disposed || this.suspended) return;
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     if (this.tween !== null) {
@@ -948,6 +963,17 @@ class StageController {
     this.raf = requestAnimationFrame(this.loop);
   };
 
+  /** Pauses the render loop while another view (the game view) covers the stage. */
+  setSuspended(suspended: boolean): void {
+    if (suspended === this.suspended || this.disposed) return;
+    this.suspended = suspended;
+    cancelAnimationFrame(this.raf);
+    if (!suspended) {
+      this.last = performance.now();
+      this.raf = requestAnimationFrame(this.loop);
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
@@ -986,7 +1012,7 @@ export function Viewport3D(props: Viewport3DProps) {
   const lastTransition = useRef(0);
   const lastPreset = useRef(-1);
   const [cameraMode, setCameraMode] = useState<CameraMode>("hero");
-  const { scene, resolved, report, frameIndex, transitionKey, presetKey, xray, trails, navmesh, walkMode, selectedId, onSelect, focusRequest, cameraRequest, ghost, onGoalReached } = props;
+  const { scene, resolved, report, frameIndex, transitionKey, presetKey, xray, trails, navmesh, walkMode, suspended = false, selectedId, onSelect, focusRequest, cameraRequest, ghost, onGoalReached } = props;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -1032,6 +1058,10 @@ export function Viewport3D(props: Viewport3DProps) {
   useEffect(() => {
     stageRef.current?.setWalkMode(walkMode);
   }, [walkMode]);
+
+  useEffect(() => {
+    stageRef.current?.setSuspended(suspended);
+  }, [suspended]);
 
   useEffect(() => {
     stageRef.current?.setSelected(selectedId);

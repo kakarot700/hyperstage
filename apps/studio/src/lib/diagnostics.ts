@@ -25,6 +25,12 @@ export function primaryMetric(d: SpatialDiagnostic): MetricReadout | null {
       return x.navCells !== undefined ? { label: "nav cells", value: String(x.navCells) } : null;
     case "E05_BROKEN_JOINT":
       return x.maxSeparation !== undefined ? { label: "anchor gap", value: m(x.maxSeparation) } : null;
+    case "E06_BROKEN_GAMEPLAY_LOOP":
+      if (x.keysMissing !== undefined) return { label: "keys short", value: String(x.keysMissing) };
+      if (x.penetrationMeters !== undefined) return { label: "embedded", value: m(x.penetrationMeters) };
+      if (x.overlapMeters !== undefined) return { label: "overlap", value: m(x.overlapMeters) };
+      if (x.groundGapMeters !== undefined) return { label: "ground gap", value: m(x.groundGapMeters) };
+      return x.maxHp !== undefined ? { label: "max hp", value: String(x.maxHp) } : null;
   }
 }
 
@@ -36,6 +42,7 @@ export function secondaryMetrics(d: SpatialDiagnostic): MetricReadout[] {
     E03_CAMERA_OCCLUSION: ["occlusionRatio"],
     E04_UNREACHABLE_GOAL: ["distanceToGoal"],
     E05_BROKEN_JOINT: ["maxSeparation"],
+    E06_BROKEN_GAMEPLAY_LOOP: ["keysMissing", "penetrationMeters", "overlapMeters", "groundGapMeters", "maxHp"],
   };
   const skip = new Set(headline[d.code]);
   return Object.entries(d.metrics)
@@ -59,4 +66,5 @@ export const SHORT_TITLE: Record<SpatialDiagnostic["code"], string> = {
   E03_CAMERA_OCCLUSION: "Camera occlusion",
   E04_UNREACHABLE_GOAL: "Unreachable goal",
   E05_BROKEN_JOINT: "Broken joint",
+  E06_BROKEN_GAMEPLAY_LOOP: "Broken gameplay loop",
 };

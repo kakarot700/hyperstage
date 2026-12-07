@@ -4,7 +4,7 @@
 // (SwiftShader WebGL), captures screenshots and fails on any console or page error.
 // Usage (from the repo root): node verification/verify-studio.mjs
 import { spawn, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
@@ -165,6 +165,104 @@ async function main() {
     note(`preset${preset.index} status: ${(await status())?.trim()}`);
     check(((await status())?.trim() ?? "") === "VALID", `preset ${preset.index} (${preset.title}) lints VALID`);
     if (preset.shot !== null) await page.screenshot({ path: join(OUT, preset.shot) });
+  }
+
+  // Preset 7 (v3): Chrono Citadel loads as a tab, renders terrain + prefab instances in edit mode,
+  // and Play Mode mounts the full game view (HUD, sim ticks, input) with zero console errors.
+  await page.getByTestId("preset-7").click();
+  await page.waitForFunction(
+    () => {
+      const editor = document.querySelector('[data-testid="scene-editor"]');
+      const value = editor instanceof HTMLTextAreaElement ? editor.value : (editor?.textContent ?? "");
+      return value.includes("Chrono Citadel");
+    },
+    null,
+    { timeout: 60000 },
+  );
+  // The previous preset's VALID status lingers until the (slower) game-scene lint lands; the tree
+  // switches to preset 7's nodes only once its compile has finished.
+  await page.waitForSelector('[data-testid="scene-tree"] [data-kind="terrain"]', { timeout: 90000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="lint-status"]')?.textContent?.trim() === "VALID", null, { timeout: 90000 });
+  check(((await page.getByTestId("preset-7").textContent()) ?? "").includes("Chrono Citadel"), "preset 7 tab is labelled Chrono Citadel");
+  check(((await status())?.trim() ?? "") === "VALID", "preset 7 (Chrono Citadel) lints VALID");
+  check((await page.locator('[data-testid="scene-tree"] [data-kind="terrain"]').count()) === 1, "scene tree lists the terrain");
+  const instanceRows = await page.locator('[data-testid="scene-tree"] [data-kind="instance"]').count();
+  const expandedRows = await page.locator('[data-testid="scene-tree"] [data-instance-of]').count();
+  note(`preset7 scene tree: ${instanceRows} instances, ${expandedRows} expanded children`);
+  check(instanceRows > 0 && expandedRows > instanceRows, "scene tree lists prefab instances with their expanded nodes");
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: join(OUT, "preset7-edit.png") });
+
+  const errorsBeforePlay = consoleErrors.length + pageErrors.length;
+  await page.getByTestId("walk-mode").click();
+  await page.waitForSelector('[data-testid="game-view"] canvas', { timeout: 30000 });
+  await page.waitForFunction(() => window.__hyperstageGame !== undefined, null, { timeout: 30000 });
+  // W begins the run (dismisses the start card); swiftshader stalls a few seconds on first frames.
+  await page.keyboard.down("KeyW");
+  await page.waitForFunction(() => (window.__hyperstageGame?.getState().tick ?? 0) > 0, null, { timeout: 90000 });
+  const startState = await page.evaluate(() => {
+    const s = window.__hyperstageGame.getState();
+    return { tick: s.tick, z: s.player.position[2] };
+  });
+  await page.waitForTimeout(3500);
+  await page.keyboard.up("KeyW");
+  const walked = await page.evaluate(() => {
+    const s = window.__hyperstageGame.getState();
+    return { tick: s.tick, z: s.player.position[2] };
+  });
+  note(`preset7 W: tick ${startState.tick} -> ${walked.tick}, player z ${startState.z.toFixed(2)} -> ${walked.z.toFixed(2)}`);
+  check(walked.tick - startState.tick >= 60, "game sim ticks while playing (>= 60 ticks in 3.5 s)");
+  check(walked.z < startState.z - 1, "holding W walks the player toward the citadel");
+  await page.keyboard.down("KeyE");
+  await page.waitForTimeout(1500);
+  await page.keyboard.up("KeyE");
+  await page.waitForTimeout(1000);
+  const gameState = await page.evaluate(() => {
+    const g = window.__hyperstageGame;
+    const s = g.getState();
+    const i = g.getInfo();
+    return { tick: s.tick, status: s.status, hp: s.player.hp, events: i.eventCounts, camera: i.cameraMode, frames: i.frames, drawCalls: i.drawCalls, triangles: i.triangles, objective: i.hud.objective };
+  });
+  note(`preset7 play: ${JSON.stringify(gameState)}`);
+  check((gameState.events.shoot ?? 0) > 0, "fire (E) shoots in Play Mode");
+  check(gameState.camera === "third-person", "Play Mode opens in third-person");
+  const hud = await page.evaluate(() => {
+    const visible = (sel) => {
+      const el = document.querySelector(sel);
+      if (!(el instanceof HTMLElement)) return false;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && cs.display !== "none" && cs.visibility !== "hidden" && Number(cs.opacity) > 0;
+    };
+    return {
+      objective: visible('[data-hsg="objective"]') && (document.querySelector('[data-hsg="objective"]')?.textContent ?? "").trim().length > 0,
+      score: visible('[data-hsg="score"]'),
+      vitals: visible(".hsg-vitals"),
+      crosshair: visible(".hsg-crosshair"),
+      startHidden: document.querySelector('[data-hsg="start"]')?.getAttribute("data-show") === "false",
+    };
+  });
+  note(`preset7 HUD: ${JSON.stringify(hud)}`);
+  check(hud.objective && hud.score && hud.vitals && hud.crosshair && hud.startHidden, "game HUD is visible (objective, score, vitals, crosshair; start card dismissed)");
+  await page.screenshot({ path: join(OUT, "preset7-game.png") });
+  check(consoleErrors.length + pageErrors.length === errorsBeforePlay, "zero console errors during Play Mode");
+
+  // Exit disposes the game view and restores the edit viewport.
+  await page.getByTestId("walk-mode").click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="game-view"]') === null && window.__hyperstageGame === undefined, null, { timeout: 15000 });
+  check((await page.locator(".hsg-root").count()) === 0, "exiting Play Mode disposes the game view");
+  check(await page.getByTestId("viewport-canvas").isVisible(), "edit viewport is back after Play Mode");
+
+  // In-browser HTML export of the game scene inlines the game runtime and the audio engine.
+  {
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByTestId("export").click()]);
+    const path = await download.path();
+    const html = path === null ? "" : readFileSync(path, "utf8");
+    note(`preset7 export: ${download.suggestedFilename()} ${(html.length / 1024).toFixed(0)} KiB`);
+    check(
+      html.includes('name="hyperstage-mode" content="game"') && html.includes('id="hs-game-runtime"') && html.includes('id="hs-audio"'),
+      "preset 7 .html export is a playable game with the audio engine inlined",
+    );
   }
 
   // v2 exports: the .glb / .stl buttons produce downloads.

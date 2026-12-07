@@ -1,6 +1,9 @@
-import { bodyKindOf, buildSceneMeshes, meshTriangleCount, resolveScene } from "@hyperstage/core";
-import type { CameraNode, GeometryKind, GoalNode, LightNode, ResolvedGeometry, SceneAST, SpawnNode, Vec3 } from "@hyperstage/core";
+import { bodyKindOf, buildGameWorld, buildSceneMeshes, createGameSimulation, isGameScene, meshTriangleCount, resolveScene } from "@hyperstage/core";
+import type { CameraNode, GeometryKind, GoalNode, LightNode, ResolvedGeometry, ResolvedScene, SceneAST, SpawnNode, Vec3 } from "@hyperstage/core";
 import type { FrameSnapshot } from "@hyperstage/spatial-linter";
+import { gameViewHelpers } from "./game/helpers.js";
+import { mountGameView } from "./game/runtime.js";
+import type { GameViewLight } from "./game/runtime.js";
 
 /** Raw ES module sources inlined into the exported file so it runs offline. */
 export interface ThreeSources {
@@ -10,6 +13,11 @@ export interface ThreeSources {
   module: string;
   /** three/examples/jsm/controls/OrbitControls.js (imports 'three') */
   orbitControls: string;
+  /**
+   * Built `@hyperstage/audio` ESM bundle (dist/index.js). Inlined into game exports (scenes with
+   * `player`) for procedural SFX; without it the exported game is silent.
+   */
+  audioEngine?: string;
 }
 
 export interface ExportSceneOptions {
@@ -99,8 +107,8 @@ function primitiveDims(g: ResolvedGeometry): number[] {
  * Bakes every geometry node into real triangle meshes (core mesh builder, CSG included) in the
  * node's local frame, with resolved PBR materials and the resolved world transform.
  */
-export function bakeMeshData(scene: SceneAST): BakedMeshes {
-  const resolved = resolveScene(scene);
+export function bakeMeshData(scene: SceneAST | ResolvedScene): BakedMeshes {
+  const resolved = "geometry" in scene ? scene : resolveScene(scene);
   const sceneMeshes = buildSceneMeshes(resolved);
   const byId = new Map(resolved.geometry.map((g) => [g.id, g]));
   let totalBytes = 0;
@@ -170,7 +178,7 @@ function safeJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-export const HYPERSTAGE_VERSION = "2.0.0";
+export const HYPERSTAGE_VERSION = "3.0.0";
 export const HYPERSTAGE_REPO_URL = "https://github.com/kakarot700/hyperstage";
 
 const RUNTIME = String.raw`
@@ -421,6 +429,7 @@ document.body.dataset.ready = "true";
  * scrubber, and WASD + Space walk mode, Hero/Top/Iso camera presets and a repo badge are built in.
  */
 export function exportSceneHtml(options: ExportSceneOptions): string {
+  if (isGameScene(options.scene)) return exportGameHtml(options);
   const { scene, frames, navPath, three } = options;
   const title = options.title ?? scene.name;
   const baked = bakeMeshData(scene);
@@ -483,6 +492,131 @@ export function exportSceneHtml(options: ExportSceneOptions): string {
 <script type="text/plain" id="hs-three-module">${toBase64(three.module)}</script>
 <script type="text/plain" id="hs-orbit">${toBase64(three.orbitControls)}</script>
 <script type="module">${RUNTIME}</script>
+</body>
+</html>
+`;
+}
+
+/** Marker attribute values the exported game page carries (used by tests and headless verification). */
+export const GAME_EXPORT_MARKERS = {
+  mode: '<meta name="hyperstage-mode" content="game" />',
+  runtime: "hs-game-runtime",
+  audio: "hs-audio",
+  hud: "hsg-hud",
+  debugHook: "__hyperstageGame",
+} as const;
+
+/**
+ * ES module source of the game runtime inlined into exported games: the self-contained
+ * simulation, helpers and view factories serialised with `toString()`. A `__name` shim covers
+ * the helper that bundlers inject when they keep function names.
+ */
+export function gameRuntimeModuleSource(): string {
+  return [
+    "const __name = (target, _value) => target;",
+    `export const createGameSimulation = (${createGameSimulation.toString()});`,
+    `export const gameViewHelpers = (${gameViewHelpers.toString()});`,
+    `export const mountGameView = (${mountGameView.toString()});`,
+    "",
+  ].join("\n");
+}
+
+const GAME_RUNTIME = String.raw`
+const DATA = JSON.parse(document.getElementById("hs-data").textContent);
+function decode(id) {
+  const bin = atob(document.getElementById(id).textContent.trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function decodeBytes(id) {
+  const bin = atob(document.getElementById(id).textContent.trim());
+  const bytes = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+const blobUrl = (src) => URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+const coreUrl = blobUrl(decode("hs-three-core"));
+const moduleUrl = blobUrl(decode("hs-three-module").replace(/(["'])\.\/three\.core(?:\.min)?\.js\1/g, JSON.stringify(coreUrl)));
+const THREE = await import(moduleUrl);
+const game = await import(blobUrl(decode("hs-game-runtime")));
+let createSfxEngine = null;
+if (document.getElementById("hs-audio")) createSfxEngine = (await import(blobUrl(decode("hs-audio")))).createSfxEngine;
+const bin = decodeBytes("hs-mesh-bin");
+const meshes = DATA.meshes.map((m) => ({
+  ...m,
+  positions: new Float32Array(bin.buffer, m.positions.byteOffset, m.positions.length),
+  normals: new Float32Array(bin.buffer, m.normals.byteOffset, m.normals.length),
+  indices: new Uint32Array(bin.buffer, m.indices.byteOffset, m.indices.length),
+}));
+const view = game.mountGameView({
+  THREE,
+  createSimulation: game.createGameSimulation,
+  createSfxEngine,
+  helpers: game.gameViewHelpers(),
+  container: document.getElementById("hs-stage"),
+  world: DATA.world,
+  meshes,
+  lights: DATA.lights,
+  skyColor: DATA.skyColor,
+  title: DATA.title,
+});
+window.__hyperstageView = view;
+document.body.dataset.mode = "game";
+document.body.dataset.ready = "true";
+`;
+
+/**
+ * Standalone playable game page for scenes with `player`: three.js (inlined, blob-URL modules),
+ * the deterministic game simulation, the procedural SFX engine and the game view with its
+ * obsidian/glass HUD. The pre-baked Rapier frames are not needed: the game runs its own simulation.
+ */
+export function exportGameHtml(options: ExportSceneOptions): string {
+  const { scene, three } = options;
+  const title = options.title ?? scene.name;
+  const resolved = resolveScene(scene);
+  const world = buildGameWorld(resolved);
+  const baked = bakeMeshData(resolved);
+  const lights: GameViewLight[] = resolved.bakedScene.nodes
+    .filter((n): n is LightNode => n.kind === "light")
+    .map((l) => ({ position: l.position, intensity: l.intensity, color: l.color ?? "#ffffff", castShadow: l.castShadow ?? false }));
+  const data = {
+    title,
+    skyColor: resolved.scene.skyColor,
+    meshes: baked.meshes,
+    bounds: baked.bounds,
+    world,
+    lights,
+  };
+  const audio =
+    three.audioEngine === undefined ? "" : `<script type="text/plain" id="${GAME_EXPORT_MARKERS.audio}">${toBase64(three.audioEngine)}</script>\n`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="generator" content="HyperStage ${HYPERSTAGE_VERSION}" />
+${GAME_EXPORT_MARKERS.mode}
+<title>${escapeHtml(title)}</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #05060a; color: #e6e8ec; font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; overflow: hidden; }
+  #hs-stage { position: fixed; inset: 0; }
+  #hs-badge { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 4px 9px; border-radius: 999px; font-size: 11px; color: #9aa3b2; text-decoration: none;
+    background: rgba(14,16,19,0.6); border: 1px solid rgba(255,255,255,0.07); opacity: 0.6; z-index: 5; }
+  #hs-badge:hover { opacity: 1; color: #22d3ee; }
+</style>
+</head>
+<body>
+<div id="hs-stage"></div>
+<noscript>This HyperStage game needs JavaScript and WebGL.</noscript>
+<a id="hs-badge" href="${HYPERSTAGE_REPO_URL}" target="_blank" rel="noopener noreferrer">Built with HyperStage</a>
+<script type="application/json" id="hs-data">${safeJson(data)}</script>
+<script type="text/plain" id="hs-mesh-bin">${bytesToBase64(baked.binary)}</script>
+<script type="text/plain" id="hs-three-core">${toBase64(three.core)}</script>
+<script type="text/plain" id="hs-three-module">${toBase64(three.module)}</script>
+<script type="text/plain" id="${GAME_EXPORT_MARKERS.runtime}">${toBase64(gameRuntimeModuleSource())}</script>
+${audio}<script type="module">${GAME_RUNTIME}</script>
 </body>
 </html>
 `;

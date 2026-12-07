@@ -1,4 +1,4 @@
-HyperStage Studio verification · 2026-11-18T07:54:55.730Z
+HyperStage Studio verification · 2026-12-07T19:59:22.096Z
 vite build …
 vite build ok
 vite preview listening on http://localhost:4173/
@@ -22,6 +22,24 @@ preset5 status: VALID
 PASS preset 5 (Rube Goldberg Marble Cascade) lints VALID
 preset6 status: VALID
 PASS preset 6 (3D-Printable Planetary Gearset) lints VALID
+PASS preset 7 tab is labelled Chrono Citadel
+PASS preset 7 (Chrono Citadel) lints VALID
+PASS scene tree lists the terrain
+preset7 scene tree: 9 instances, 27 expanded children
+PASS scene tree lists prefab instances with their expanded nodes
+preset7 W: tick 7 -> 137, player z 29.82 -> 17.11
+PASS game sim ticks while playing (>= 60 ticks in 3.5 s)
+PASS holding W walks the player toward the citadel
+preset7 play: {"tick":304,"status":"playing","hp":100,"events":{"pickup":1,"shoot":7},"camera":"third-person","frames":22,"drawCalls":24,"triangles":13718,"objective":"Collect energy keys 0/3"}
+PASS fire (E) shoots in Play Mode
+PASS Play Mode opens in third-person
+preset7 HUD: {"objective":true,"score":true,"vitals":true,"crosshair":true,"startHidden":true}
+PASS game HUD is visible (objective, score, vitals, crosshair; start card dismissed)
+PASS zero console errors during Play Mode
+PASS exiting Play Mode disposes the game view
+PASS edit viewport is back after Play Mode
+preset7 export: chrono-citadel.html 2321 KiB
+PASS preset 7 .html export is a playable game with the audio engine inlined
 PASS export-glb downloads a .glb file
 PASS export-stl downloads a .stl file
 console errors (0): []
