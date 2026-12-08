@@ -1,23 +1,35 @@
-HyperStage Studio verification · 2026-12-07T19:59:22.096Z
+HyperStage Studio verification · 2026-12-08T04:22:01.551Z
 vite build …
 vite build ok
 vite preview listening on http://localhost:4173/
 preset1 initial status: 3 ERRORS
 PASS preset 1 loads with spatial errors
+shell: {"title":"HyperStage — Broken Tower -> Auto-Fixed Castle","tabs":["Media","Edit","Nodes","Physics","Deliver"],"toggles":["Scene Tree","DSL","Nodes","Inspector","Diagnostics"],"version":"v3.1.0"}
+PASS Resolve shell: project title, 5 page tabs, 5 panel toggles, v3.1.0
+PASS viewer timecode reads HH:MM:SS:FF
+physics page: {"checks":6,"e01":"err","scopes":4,"cards":3,"passBars":6}
+PASS Physics page renders E01–E06 checks, diagnostics and 4 scopes
+PASS Shift+4 returns to the Edit page with the viewer
 preset1 after auto-fix status: VALID
 auto-fix log: pass 1 · E01 · gatehouse | pass 1 · E01 · block-2 | pass 2 · E02 · block-4
 PASS auto-fix makes preset 1 VALID
-scrub End -> 03.00s / 03.00s · 60Hz
-scrub -30 -> 02.50s / 03.00s · 60Hz
+scrub End -> 00:00:02:59
+scrub -30 -> 00:00:02:29
 PASS scrubber moves the frame label
-play 1.2s: 00.02s / 03.00s · 60Hz -> 00.22s / 03.00s · 60Hz
+play 1.2s: 00:00:00:00 -> 00:00:00:12
 PASS play advances the timeline
+media page: {"clips":7,"thumbs":114,"importTile":true,"p7":"7GAMEChrono Citadel"}
+PASS Media page renders 7 preset thumbnails and a JSON import
 preset2 status: VALID
 PASS preset 2 (Motorized Rover & Drawbridge) lints VALID
+edit page: {"tracks":["V1","A1","M"],"clip":true,"playhead":"rgb(230, 75, 60)","sfx":5,"markers":4,"transport":true,"zoom":"38%","inspectorRows":11,"frame":"00:00:02:14"}
+PASS Edit page renders viewer, transport, inspector and V1/A1/M timeline with a red playhead
 preset3 status: VALID
 PASS preset 3 (Playable Parkour Arena) lints VALID
 preset4 status: VALID
 PASS preset 4 (CSG Villa) lints VALID
+nodes page: {"nodes":32,"operands":14,"edges":22} selected=true
+PASS Nodes page renders the scene graph with CSG operand edges and click-to-select
 preset5 status: VALID
 PASS preset 5 (Rube Goldberg Marble Cascade) lints VALID
 preset6 status: VALID
@@ -27,10 +39,10 @@ PASS preset 7 (Chrono Citadel) lints VALID
 PASS scene tree lists the terrain
 preset7 scene tree: 9 instances, 27 expanded children
 PASS scene tree lists prefab instances with their expanded nodes
-preset7 W: tick 7 -> 137, player z 29.82 -> 17.11
+preset7 W: tick 30 -> 109, player z 27.73 -> 19.89
 PASS game sim ticks while playing (>= 60 ticks in 3.5 s)
 PASS holding W walks the player toward the citadel
-preset7 play: {"tick":304,"status":"playing","hp":100,"events":{"pickup":1,"shoot":7},"camera":"third-person","frames":22,"drawCalls":24,"triangles":13718,"objective":"Collect energy keys 0/3"}
+preset7 play: {"tick":262,"status":"playing","hp":100,"events":{"pickup":1,"shoot":6},"camera":"third-person","frames":30,"drawCalls":43,"triangles":16766,"objective":"Collect energy keys 0/3"}
 PASS fire (E) shoots in Play Mode
 PASS Play Mode opens in third-person
 preset7 HUD: {"objective":true,"score":true,"vitals":true,"crosshair":true,"startHidden":true}
@@ -38,10 +50,13 @@ PASS game HUD is visible (objective, score, vitals, crosshair; start card dismis
 PASS zero console errors during Play Mode
 PASS exiting Play Mode disposes the game view
 PASS edit viewport is back after Play Mode
+PASS Deliver page offers the playable-game .html for preset 7
 preset7 export: chrono-citadel.html 2321 KiB
 PASS preset 7 .html export is a playable game with the audio engine inlined
 PASS export-glb downloads a .glb file
 PASS export-stl downloads a .stl file
+render queue: 4 jobs, last chrono-citadel.stl
+PASS Deliver render queue lists 4 finished jobs (3 quick exports + Render All)
 console errors (0): []
 page errors (0): []
 failed requests (0): []

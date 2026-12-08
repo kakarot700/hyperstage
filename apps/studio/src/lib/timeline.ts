@@ -85,3 +85,44 @@ export function stepPlayback(accumulatorSec: number, elapsedSec: number, speed: 
   }
   return { steps, accumulator: acc };
 }
+
+/**
+ * Resolve-style SMPTE-like timecode `HH:MM:SS:FF` for a 0-based frame index at `fps` frames per
+ * second (the physics rollout runs at 60 Hz, so FF counts 00..59). Negative frames clamp to zero.
+ */
+export function formatTimecode(frame: number, fps: number = TICK_HZ): string {
+  const rate = Math.max(1, Math.round(fps));
+  const f = Math.max(0, Math.floor(frame));
+  const ff = f % rate;
+  const totalSec = Math.floor(f / rate);
+  const ss = totalSec % 60;
+  const mm = Math.floor(totalSec / 60) % 60;
+  const hh = Math.floor(totalSec / 3600);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(hh)}:${two(mm)}:${two(ss)}:${two(ff)}`;
+}
+
+/** Parses `HH:MM:SS:FF` back to a 0-based frame index, or null when the text is not a timecode. */
+export function parseTimecode(text: string, fps: number = TICK_HZ): number | null {
+  const m = /^(\d{1,2}):(\d{2}):(\d{2})[:;](\d{2})$/.exec(text.trim());
+  if (m === null) return null;
+  const [hh, mm, ss, ff] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  if (mm > 59 || ss > 59 || ff >= fps) return null;
+  return ((hh * 60 + mm) * 60 + ss) * fps + ff;
+}
+
+/** Ruler labels for the timeline: one major mark per `everyFrames` (default 30 = half a second). */
+export function rulerMarks(frameCount: number, everyFrames = 30): { frame: number; at: number; label: string }[] {
+  if (frameCount < 2) return [];
+  const out: { frame: number; at: number; label: string }[] = [];
+  for (let f = 0; f < frameCount; f += everyFrames) out.push({ frame: f, at: f / (frameCount - 1), label: formatTimecode(f) });
+  return out;
+}
+
+/** Next frame for the transport: steps, clamps, or wraps when `loop` is on. */
+export function stepFrame(frame: number, delta: number, frameCount: number, loop: boolean): number {
+  if (frameCount <= 0) return 0;
+  const next = frame + delta;
+  if (loop) return ((next % frameCount) + frameCount) % frameCount;
+  return Math.min(frameCount - 1, Math.max(0, next));
+}

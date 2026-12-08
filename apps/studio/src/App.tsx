@@ -10,21 +10,43 @@ import type { EditorMarker } from "./components/CodeEditorPane";
 import { CommandPalette, Keycaps } from "./components/CommandPalette";
 import { DiagnosticsPane } from "./components/DiagnosticsPane";
 import { GameViewport } from "./components/GameViewport";
+import { DeliverPage } from "./components/DeliverPage";
+import { Icon } from "./components/Icons";
+import type { IconName } from "./components/Icons";
+import { Inspector } from "./components/Inspector";
+import { MediaPage } from "./components/MediaPage";
+import { NodeGraphView } from "./components/NodeGraphView";
+import { PhysicsPage } from "./components/PhysicsPage";
 import { SceneTree } from "./components/SceneTree";
-import { TimelineBar } from "./components/TimelineBar";
+import { Timeline } from "./components/Timeline";
 import { Viewport3D } from "./components/Viewport3D";
 import type { CameraCommand } from "./components/Viewport3D";
 import { isMacPlatform, isTypingTarget } from "./lib/commands";
 import type { Command } from "./lib/commands";
 import { applySuggestedFix, computeFixGhost } from "./lib/fixPreview";
 import { playButtonLabel, playHint, playModeOf } from "./lib/playMode";
-import { presetLabel, presetPositionForKey, presetTabs } from "./lib/presetTabs";
+import { enqueueJob, formatBytes, sceneForHtml, updateJob } from "./lib/deliver";
+import type { DeliverFormat, RenderJob } from "./lib/deliver";
+import { DEFAULT_PAGE, DEFAULT_PANELS, PAGES, PANEL_TOGGLES, editColumns, pageForShortcut } from "./lib/pages";
+import type { PanelId, PanelState, StudioPage } from "./lib/pages";
+import { presetLabel, presetPositionForKey } from "./lib/presetTabs";
 import { formatScene, lineOfNode, lineOfOffset } from "./lib/sceneText";
-import { detectCollisionEvents } from "./lib/timeline";
+import { detectCollisionEvents, formatTimecode, stepFrame } from "./lib/timeline";
+import type { PlaybackSpeed } from "./lib/timeline";
+import { usePlayback } from "./lib/usePlayback";
 
 export { formatScene };
 
-export const STUDIO_VERSION = "3.0.0";
+export const STUDIO_VERSION = "3.1.0";
+
+/** Viewer zoom is reported against a 1920×1080 timeline, as Resolve does. */
+const TIMELINE_RES: [number, number] = [1920, 1080];
+
+/** Proxy playback renders Play Mode at 0.75 device px per css px (Resolve-style optimized media). */
+const PROXY_PIXEL_RATIO = 0.75;
+
+const PAGE_ICON: Record<StudioPage, IconName> = { media: "media", edit: "edit", nodes: "nodes", physics: "physics", deliver: "deliver" };
+const PANEL_ICON: Record<PanelId, IconName> = { tree: "tree", dsl: "dsl", nodes: "nodes", inspector: "inspector", diagnostics: "diagnostics" };
 
 interface Compiled {
   scene: SceneAST;
@@ -61,7 +83,16 @@ export function App() {
   const [transitionKey, setTransitionKey] = useState(0);
   const [byokOpen, setByokOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [treeCollapsed, setTreeCollapsed] = useState(false);
+  const [page, setPage] = useState<StudioPage>(DEFAULT_PAGE);
+  const [panels, setPanels] = useState<PanelState>(DEFAULT_PANELS);
+  const [speed, setSpeed] = useState<PlaybackSpeed>(1);
+  const [loop, setLoop] = useState(false);
+  /** Resolve-style proxy playback: Play Mode renders at a reduced pixel ratio. */
+  const [proxy, setProxy] = useState(true);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const [queue, setQueue] = useState<RenderJob[]>([]);
+  const [viewerSize, setViewerSize] = useState<[number, number]>([0, 0]);
+  const viewerRef = useRef<HTMLElement | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ nodeId: string; nonce: number } | null>(null);
@@ -141,6 +172,7 @@ export function App() {
     if (preset === undefined) return;
     setPresetIndex(index);
     setPresetKey((k) => k + 1);
+    setPage((p) => (p === "media" ? "edit" : p));
     setApplied([]);
     setPlaying(false);
     setWalkMode(false);
@@ -214,35 +246,65 @@ export function App() {
     [compiled],
   );
 
-  const onExport = useCallback(
-    async (format: "html" | "glb" | "stl" = "html") => {
-      if (compiled === null) return;
-      const slug = compiled.scene.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene";
+  /** Renders one deliverable, downloads it and returns its size. */
+  const renderOutput = useCallback(
+    async (format: DeliverFormat, playable: boolean, fileName: string): Promise<{ bytes: number; summary: string }> => {
+      if (compiled === null) throw new Error("No compiled scene to render");
       let blob: Blob;
       let summary: string;
       if (format === "html") {
         const three = await loadThreeSources();
-        const html = exportSceneHtml({ scene: compiled.scene, frames: compiled.report.frames, navPath: compiled.report.navPath, title: compiled.scene.name, three });
+        const scene = sceneForHtml(compiled.scene, playable);
+        const html = exportSceneHtml({ scene, frames: compiled.report.frames, navPath: compiled.report.navPath, title: compiled.scene.name, three });
         blob = new Blob([html], { type: "text/html" });
-        summary = `${(html.length / 1024).toFixed(0)} KiB standalone HTML`;
+        summary = `${formatBytes(blob.size)} standalone HTML`;
       } else {
         const result = format === "glb" ? exportGlb(compiled.scene) : exportStl(compiled.scene);
         const bytes = new Uint8Array(result.bytes.length);
         bytes.set(result.bytes);
         blob = new Blob([bytes.buffer], { type: format === "glb" ? "model/gltf-binary" : "model/stl" });
-        summary = `${(result.bytes.length / 1024).toFixed(0)} KiB .${format} (${result.stats.triangles} triangles)`;
+        summary = `${formatBytes(blob.size)} .${format} (${result.stats.triangles} triangles)`;
       }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${slug}.${format}`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-      setToast(`Exported ${summary}`);
+      return { bytes: blob.size, summary };
     },
     [compiled],
+  );
+
+  /** Renders the jobs given (in order), updating each one's status in the queue. */
+  const runJobs = useCallback(
+    async (jobs: RenderJob[]) => {
+      for (const job of jobs) {
+        setQueue((q) => updateJob(q, job.id, { status: "rendering" }));
+        try {
+          const out = await renderOutput(job.format, job.playable, job.fileName);
+          setQueue((q) => updateJob(q, job.id, { status: "done", bytes: out.bytes }));
+          setToast(`Rendered ${job.fileName} · ${out.summary}`);
+        } catch (e) {
+          setQueue((q) => updateJob(q, job.id, { status: "failed", detail: e instanceof Error ? e.message : String(e) }));
+        }
+      }
+    },
+    [renderOutput],
+  );
+
+  /** Quick Export: queue a job and render it right away. */
+  const onExport = useCallback(
+    (format: DeliverFormat = "html", playable = true) => {
+      if (compiled === null) return;
+      const next = enqueueJob(queue, format, compiled.scene, playable);
+      const job = next[next.length - 1];
+      setQueue(next);
+      if (job !== undefined) void runJobs([job]);
+    },
+    [compiled, queue, runJobs],
   );
 
   const requestCamera = useCallback((command: CameraCommand) => {
@@ -275,9 +337,33 @@ export function App() {
   const togglePlay = useCallback(() => {
     const count = compiled?.report.frames.length ?? 0;
     if (count === 0) return;
-    if (!playing && frame >= count - 1) setFrame(0);
+    if (!playing && frame >= count - 1 && !loop) setFrame(0);
+    setDirection(1);
     setPlaying(!playing);
-  }, [compiled, playing, frame]);
+  }, [compiled, playing, frame, loop]);
+
+  const togglePanel = useCallback((id: PanelId) => {
+    setPage("edit");
+    setPanels((p) => ({ ...p, [id]: !p[id] }));
+  }, []);
+
+  const goToPage = useCallback((next: StudioPage) => {
+    if (next !== "edit") {
+      setWalkMode(false);
+      setPlaying(false);
+    }
+    setPage(next);
+  }, []);
+
+  usePlayback({ playing, direction, speed, loop, frameCount: compiled?.report.frames.length ?? 0, frame, onFrame: setFrame, onPlayingChange: setPlaying });
+
+  useEffect(() => {
+    const el = viewerRef.current;
+    if (el === null) return;
+    const observer = new ResizeObserver(() => setViewerSize([el.clientWidth, el.clientHeight]));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const ghost = useMemo(() => {
     if (previewing === null || compiled === null) return null;
@@ -324,15 +410,24 @@ export function App() {
       { id: "xray", title: xray ? "Disable X-Ray" : "Enable X-Ray", group: "View", keys: ["X"], run: () => setXray((v) => !v) },
       { id: "trails", title: trails ? "Hide Trails" : "Show Trails", group: "View", keys: ["T"], run: () => setTrails((v) => !v) },
       { id: "navpath", title: navmesh ? "Hide NavPath" : "Show NavPath", group: "View", keys: ["N"], run: () => setNavmesh((v) => !v) },
-      { id: "tree", title: treeCollapsed ? "Show Scene Tree" : "Hide Scene Tree", group: "View", keys: [], run: () => setTreeCollapsed((v) => !v) },
+      ...PANEL_TOGGLES.map((t) => ({
+        id: `panel-${t.id}`,
+        title: `${panels[t.id] ? "Hide" : "Show"} ${t.label} panel`,
+        group: "View" as const,
+        keys: [] as string[],
+        run: () => togglePanel(t.id),
+      })),
+      ...PAGES.map((p) => ({ id: `page-${p.id}`, title: `Go to ${p.label} page`, group: "Pages" as const, keys: p.shortcut.split("+"), hint: p.hint, run: () => goToPage(p.id) })),
+      { id: "proxy", title: proxy ? "Play Mode at full resolution" : "Play Mode at proxy resolution", group: "View", keys: [], run: () => setProxy((v) => !v) },
+      { id: "loop", title: loop ? "Disable loop playback" : "Enable loop playback", group: "Spatial", keys: [], run: () => setLoop((v) => !v) },
       { id: "focus", title: selectedId !== null ? `Focus selection (${selectedId})` : "Focus hero camera", group: "Camera", keys: ["F"], disabled: walkMode, run: focusSelection },
       { id: "cam-hero", title: "Hero camera", group: "Camera", keys: [], disabled: walkMode, run: () => requestCamera("hero") },
       { id: "cam-top", title: "Top orthographic camera", group: "Camera", keys: [], disabled: walkMode, run: () => requestCamera("top") },
       { id: "cam-iso", title: "Isometric camera", group: "Camera", keys: [], disabled: walkMode, run: () => requestCamera("iso") },
       { id: "cam-reset", title: "Reset camera", group: "Camera", keys: ["R"], disabled: walkMode, run: () => requestCamera("reset") },
-      { id: "export", title: "Export standalone .html", group: "File", keys: [], disabled: compiled === null, run: () => void onExport("html") },
-      { id: "export-glb", title: "Export binary glTF (.glb)", group: "File", keys: [], disabled: compiled === null, run: () => void onExport("glb") },
-      { id: "export-stl", title: "Export 3D-print .stl", group: "File", keys: [], disabled: compiled === null, run: () => void onExport("stl") },
+      { id: "export", title: "Export standalone .html", group: "File", keys: [], disabled: compiled === null, run: () => onExport("html") },
+      { id: "export-glb", title: "Export binary glTF (.glb)", group: "File", keys: [], disabled: compiled === null, run: () => onExport("glb") },
+      { id: "export-stl", title: "Export 3D-print .stl", group: "File", keys: [], disabled: compiled === null, run: () => onExport("stl") },
       { id: "ai", title: "AI Generate scene (BYOK)", group: "File", keys: [], run: () => setByokOpen(true) },
     );
     if (hasSpawn) {
@@ -345,7 +440,7 @@ export function App() {
       });
     }
     return list;
-  }, [busy, report, fixable, playing, frameCount, walkMode, xray, trails, navmesh, treeCollapsed, selectedId, compiled, hasSpawn, playKind, loadPreset, onAutoFix, togglePlay, focusSelection, requestCamera, onExport]);
+  }, [busy, report, fixable, playing, frameCount, walkMode, xray, trails, navmesh, panels, loop, proxy, selectedId, compiled, hasSpawn, playKind, loadPreset, onAutoFix, togglePlay, focusSelection, requestCamera, onExport, togglePanel, goToPage]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -357,6 +452,13 @@ export function App() {
       }
       if (paletteOpen || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
       if (isTypingTarget(event.target)) return;
+      const target = pageForShortcut(event.code, event.shiftKey);
+      if (target !== null) {
+        event.preventDefault();
+        goToPage(target);
+        return;
+      }
+      if (event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (event.key === " ") {
         event.preventDefault();
@@ -374,7 +476,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [walkMode, byokOpen, paletteOpen, togglePlay, focusSelection, requestCamera, loadPreset]);
+  }, [walkMode, byokOpen, paletteOpen, togglePlay, focusSelection, requestCamera, loadPreset, goToPage]);
 
   const status =
     error !== null
@@ -383,171 +485,326 @@ export function App() {
         ? "compiling…"
         : `✓ ${compiled.scene.nodes.length} nodes · ${compiled.resolved.geometry.length} solids · topo-sorted · lint ${compiled.report.elapsedMs.toFixed(1)} ms`;
 
+  const sceneName = compiled?.scene.name ?? null;
+  const zoom = viewerSize[0] > 0 ? Math.round(Math.min(viewerSize[0] / TIMELINE_RES[0], viewerSize[1] / TIMELINE_RES[1]) * 100) : 0;
+  const lastFrame = Math.max(0, frameCount - 1);
+  const transport = (delta: "first" | "reverse" | "stop" | "play" | "last") => {
+    if (frameCount === 0) return;
+    if (delta === "first") {
+      setPlaying(false);
+      setFrame(0);
+    } else if (delta === "last") {
+      setPlaying(false);
+      setFrame(lastFrame);
+    } else if (delta === "stop") setPlaying(false);
+    else if (delta === "reverse") {
+      if (playing && direction === -1) setPlaying(false);
+      else {
+        if (frame === 0 && !loop) setFrame(lastFrame);
+        setDirection(-1);
+        setPlaying(true);
+      }
+    } else if (playing && direction === -1) setDirection(1);
+    else togglePlay();
+  };
+
+  const diagnosticsPane = (
+    <DiagnosticsPane
+      report={report}
+      busy={busy}
+      applied={applied}
+      selectedId={selectedId}
+      previewing={previewing}
+      onAutoFix={() => void onAutoFix()}
+      onFlyTo={(id) => {
+        flyTo(id);
+        revealNode(id);
+      }}
+      onPreviewFix={setPreviewing}
+      onApplyFix={(d) => void onApplyFix(d)}
+    />
+  );
+  const leftColumn = panels.tree || panels.dsl;
+  const rightColumn = panels.inspector || (panels.diagnostics && page !== "physics");
+
   return (
-    <div className="hs-app">
+    <div className="hs-app" data-page={page}>
       <header className="hs-topbar">
-        <div className="hs-brand">
-          <span className="hs-brand-mark" />
-          HyperStage <small data-testid="version">v{STUDIO_VERSION}</small>
-        </div>
-        <nav className="hs-presets" aria-label="Presets">
-          {presetTabs().map((tab, i) => (
+        <div className="hs-panel-toggles" role="group" aria-label="Panels">
+          {PANEL_TOGGLES.map((t) => (
             <button
-              key={tab.preset.id}
+              key={t.id}
               type="button"
-              className="hs-preset"
-              aria-pressed={i === presetIndex}
-              onClick={() => loadPreset(i)}
-              title={`${tab.preset.description} (${tab.index})`}
-              data-testid={tab.testId}
-              data-category={tab.preset.category}
+              className="hs-panel-toggle"
+              aria-pressed={page === "edit" && panels[t.id]}
+              onClick={() => togglePanel(t.id)}
+              data-testid={t.testId}
+              title={`${panels[t.id] ? "Hide" : "Show"} ${t.label}`}
             >
-              <span className="hs-preset-index">{tab.index}</span>
-              {tab.label}
+              <Icon name={PANEL_ICON[t.id]} size={15} />
+              <span>{t.label}</span>
             </button>
           ))}
-        </nav>
-        <span className="hs-spacer" />
-        <button type="button" className="hs-btn hs-btn-ghost hs-palette-trigger" onClick={() => setPaletteOpen(true)} data-testid="open-palette">
-          Commands <Keycaps keys={[mod, "K"]} />
-        </button>
-        <div className="hs-export-group" role="group" aria-label="Export">
-          <button type="button" className="hs-btn" onClick={() => void onExport("html")} disabled={compiled === null} data-testid="export">
-            ⤓ .html
+        </div>
+        <div className="hs-project-title" data-testid="project-title">
+          HyperStage — {sceneName ?? "Untitled"}
+          {busy && <span className="hs-busy-dot" title="Compiling" />}
+        </div>
+        <div className="hs-topbar-right">
+          <button type="button" className="hs-btn hs-btn-ghost" onClick={() => setByokOpen(true)} data-testid="ai-generate">
+            <Icon name="spark" size={14} /> AI Generate
           </button>
-          <button type="button" className="hs-btn" onClick={() => void onExport("glb")} disabled={compiled === null} data-testid="export-glb">
-            .glb
-          </button>
-          <button type="button" className="hs-btn" onClick={() => void onExport("stl")} disabled={compiled === null} data-testid="export-stl">
-            .stl
+          <button type="button" className="hs-btn hs-btn-ghost hs-palette-trigger" onClick={() => setPaletteOpen(true)} data-testid="open-palette">
+            <Icon name="command" size={14} /> Commands <Keycaps keys={[mod, "K"]} />
           </button>
         </div>
-        <button type="button" className="hs-btn hs-btn-primary" onClick={() => setByokOpen(true)}>
-          ✦ AI Generate
-        </button>
       </header>
 
-      <main className="hs-main">
-        <SceneTree
-          scene={compiled?.scene ?? null}
-          resolved={compiled?.resolved ?? null}
-          report={report}
-          frameIndex={frame}
-          selectedId={selectedId}
-          collapsed={treeCollapsed}
-          onCollapsedChange={setTreeCollapsed}
-          onSelect={(id) => {
-            setSelectedId(id);
-            revealNode(id);
-          }}
-          onFocus={flyTo}
-        />
-
-        <CodeEditorPane
-          value={text}
-          onChange={setText}
-          markers={markers}
-          status={status}
-          statusIsError={error !== null}
-          revealLine={revealLine}
-          onNotice={setToast}
-        />
-
-        <section className="hs-viewport" aria-label="3D viewport">
-          <Viewport3D
-            scene={compiled?.scene ?? null}
-            resolved={compiled?.resolved ?? null}
-            report={report}
-            frameIndex={frame}
-            transitionKey={transitionKey}
-            presetKey={presetKey}
-            xray={xray}
-            trails={trails}
-            navmesh={navmesh}
-            walkMode={walkMode && playKind === "walk"}
-            suspended={gameActive}
-            selectedId={selectedId}
-            onSelect={selectNode}
-            focusRequest={focusRequest}
-            cameraRequest={cameraRequest}
-            ghost={ghost}
-            onGoalReached={() => setToast("🏁 Goal reached!")}
-          />
-          {gameActive && compiled !== null && <GameViewport resolved={compiled.resolved} onExit={() => setWalkMode(false)} />}
-          {gameActive && (
-            <div className="hs-pill hs-game-exit">
-              <button type="button" className="hs-toggle" data-variant="play" aria-pressed={true} onClick={() => setWalkMode(false)} data-testid="walk-mode">
-                <span className="hs-toggle-dot" />
-                {playButtonLabel(playKind, true)}
-              </button>
+      <main className="hs-workspace">
+        <div className="hs-page hs-edit" data-active={page === "edit"} aria-hidden={page !== "edit"} style={{ gridTemplateColumns: editColumns(panels) }} data-testid="edit-page">
+          {leftColumn && (
+            <div className="hs-column hs-column-left" data-split={panels.tree && panels.dsl}>
+              {panels.tree && (
+                <SceneTree
+                  scene={compiled?.scene ?? null}
+                  resolved={compiled?.resolved ?? null}
+                  report={report}
+                  selectedId={selectedId}
+                  onSelect={(id) => {
+                    setSelectedId(id);
+                    revealNode(id);
+                  }}
+                  onFocus={flyTo}
+                />
+              )}
+              {panels.dsl && (
+                <CodeEditorPane value={text} onChange={setText} markers={markers} status={status} statusIsError={error !== null} revealLine={revealLine} onNotice={setToast} />
+              )}
             </div>
           )}
-          <div className="hs-hud" hidden={gameActive}>
-            <div className="hs-pill" role="group" aria-label="Overlays">
-              <button type="button" className="hs-toggle" aria-pressed={xray} onClick={() => setXray((v) => !v)} data-testid="toggle-xray" title="X-Ray (X)">
-                <span className="hs-toggle-dot" />
-                X-Ray
-                <kbd className="hs-kbd hs-kbd-sm">X</kbd>
-              </button>
-              <button type="button" className="hs-toggle" aria-pressed={trails} onClick={() => setTrails((v) => !v)} data-testid="toggle-trails" title="Trails (T)">
-                <span className="hs-toggle-dot" />
-                Trails
-                <kbd className="hs-kbd hs-kbd-sm">T</kbd>
-              </button>
-              <button type="button" className="hs-toggle" aria-pressed={navmesh} onClick={() => setNavmesh((v) => !v)} data-testid="toggle-navpath" title="NavPath (N)">
-                <span className="hs-toggle-dot" />
-                NavPath
-                <kbd className="hs-kbd hs-kbd-sm">N</kbd>
-              </button>
-            </div>
-            {hasSpawn && !gameActive && (
-              <div className="hs-pill">
+
+          <div className="hs-column hs-viewer-column">
+            <div className="hs-pane hs-viewer" data-docked={panels.nodes}>
+              <div className="hs-viewer-head">
+                <span className="hs-viewer-name" data-testid="viewer-title">
+                  {sceneName ?? "—"}
+                </span>
+                <span className="hs-viewer-zoom" data-testid="viewer-zoom" title="Viewer size against a 1920×1080 timeline">
+                  {zoom}%
+                </span>
                 <button
                   type="button"
                   className="hs-toggle"
-                  data-variant="play"
-                  aria-pressed={walkMode}
-                  onClick={() => setWalkMode((v) => !v)}
-                  data-testid="walk-mode"
+                  aria-pressed={proxy}
+                  onClick={() => setProxy((v) => !v)}
+                  data-testid="toggle-proxy"
+                  title="Proxy playback: Play Mode renders at 0.75x pixel ratio for a smoother preview"
                 >
-                  <span className="hs-toggle-dot" />
-                  {playButtonLabel(playKind, walkMode)}
+                  Proxy
                 </button>
+                <span className="hs-spacer" />
+                <div className="hs-hud" role="group" aria-label="Overlays" hidden={gameActive}>
+                  <button type="button" className="hs-toggle" aria-pressed={xray} onClick={() => setXray((v) => !v)} data-testid="toggle-xray" title="X-Ray (X)">
+                    X-Ray
+                  </button>
+                  <button type="button" className="hs-toggle" aria-pressed={trails} onClick={() => setTrails((v) => !v)} data-testid="toggle-trails" title="Trails (T)">
+                    Trails
+                  </button>
+                  <button type="button" className="hs-toggle" aria-pressed={navmesh} onClick={() => setNavmesh((v) => !v)} data-testid="toggle-navpath" title="NavPath (N)">
+                    NavPath
+                  </button>
+                </div>
+                {report !== null && (
+                  <span className="hs-hud-stats">
+                    <span>{report.telemetry.geometryCount} solids</span>
+                    <span>{report.navPath.length > 0 ? `nav ${report.navPath.length}` : "nav —"}</span>
+                    <span data-tone={report.valid ? "ok" : "err"}>{report.elapsedMs.toFixed(1)} ms</span>
+                  </span>
+                )}
               </div>
-            )}
-            <span className="hs-hud-right" />
-            {report !== null && (
-              <div className="hs-pill hs-hud-stats">
-                <span className="hs-badge">{report.telemetry.geometryCount} solids</span>
-                <span className="hs-badge">{report.navPath.length > 0 ? `nav ${report.navPath.length} pts` : "nav —"}</span>
-                <span className={`hs-badge ${report.valid ? "hs-badge-ok" : "hs-badge-err"}`}>{report.elapsedMs.toFixed(1)} ms</span>
+              <section className="hs-viewport" aria-label="3D viewport" ref={viewerRef}>
+                <Viewport3D
+                  scene={compiled?.scene ?? null}
+                  resolved={compiled?.resolved ?? null}
+                  report={report}
+                  frameIndex={frame}
+                  transitionKey={transitionKey}
+                  presetKey={presetKey}
+                  xray={xray}
+                  trails={trails}
+                  navmesh={navmesh}
+                  walkMode={walkMode && playKind === "walk"}
+                  suspended={gameActive || page !== "edit"}
+                  selectedId={selectedId}
+                  onSelect={selectNode}
+                  focusRequest={focusRequest}
+                  cameraRequest={cameraRequest}
+                  ghost={ghost}
+                  onGoalReached={() => setToast("🏁 Goal reached!")}
+                />
+                {gameActive && compiled !== null && <GameViewport resolved={compiled.resolved} pixelRatio={proxy ? PROXY_PIXEL_RATIO : undefined} onExit={() => setWalkMode(false)} />}
+                {(toast !== null || (walkMode && !gameActive)) && (
+                  <div className="hs-hint" data-testid="toast">
+                    {toast ?? playHint(playKind)}
+                  </div>
+                )}
+              </section>
+              <div className="hs-transport" role="group" aria-label="Transport">
+                <span className="hs-timecode" data-testid="frame-label" title={`tick ${Math.min(frame, lastFrame) + 1}/${frameCount} · 60 fps`}>
+                  {formatTimecode(Math.min(frame, lastFrame))}
+                </span>
+                <span className="hs-spacer" />
+                <button type="button" className="hs-tbtn" onClick={() => transport("first")} disabled={frameCount === 0} title="Jump to first frame (Home)" aria-label="First frame" data-testid="transport-first">
+                  <Icon name="first" />
+                </button>
+                <button type="button" className="hs-tbtn" onClick={() => transport("reverse")} disabled={frameCount === 0} aria-pressed={playing && direction === -1} title="Play reverse" aria-label="Play reverse" data-testid="transport-reverse">
+                  <Icon name="prev" />
+                </button>
+                <button type="button" className="hs-tbtn" onClick={() => transport("stop")} disabled={frameCount === 0} title="Stop" aria-label="Stop" data-testid="transport-stop">
+                  <Icon name="stop" />
+                </button>
+                <button
+                  type="button"
+                  className="hs-tbtn hs-play"
+                  onClick={() => transport("play")}
+                  disabled={frameCount === 0 || walkMode}
+                  aria-pressed={playing && direction === 1}
+                  title="Play / pause (Space)"
+                  aria-label={playing ? "Pause" : "Play"}
+                  data-testid="play"
+                >
+                  <Icon name={playing && direction === 1 ? "pause" : "play"} />
+                </button>
+                <button type="button" className="hs-tbtn" onClick={() => transport("last")} disabled={frameCount === 0} title="Jump to last frame (End)" aria-label="Last frame" data-testid="transport-last">
+                  <Icon name="last" />
+                </button>
+                <button type="button" className="hs-tbtn" onClick={() => setLoop((v) => !v)} aria-pressed={loop} title="Loop" aria-label="Loop" data-testid="transport-loop">
+                  <Icon name="loop" />
+                </button>
+                <span className="hs-spacer" />
+                {hasSpawn ? (
+                  <button
+                    type="button"
+                    className="hs-toggle hs-playmode"
+                    data-variant="play"
+                    aria-pressed={walkMode}
+                    onClick={() => setWalkMode((v) => !v)}
+                    data-testid="walk-mode"
+                    title="Play Mode"
+                  >
+                    <span className="hs-toggle-dot" />
+                    {playButtonLabel(playKind, walkMode)}
+                  </button>
+                ) : (
+                  <span className="hs-tl-meta">no spawn · Play Mode off</span>
+                )}
               </div>
-            )}
+            </div>
+            {panels.nodes && <NodeGraphView scene={compiled?.scene ?? null} report={report} selectedId={selectedId} onSelect={(id) => setSelectedId(id)} compact />}
           </div>
-          {(toast !== null || (walkMode && !gameActive)) && (
-            <div className="hs-hint" data-testid="toast">
-              {toast ?? playHint(playKind)}
+
+          {rightColumn && (
+            <div className="hs-column hs-column-right" data-split={panels.inspector && panels.diagnostics && page !== "physics"}>
+              {panels.inspector && (
+                <Inspector
+                  scene={compiled?.scene ?? null}
+                  resolved={compiled?.resolved ?? null}
+                  report={report}
+                  selectedId={selectedId}
+                  frameIndex={Math.min(frame, lastFrame)}
+                  frameCount={frameCount}
+                  onFrame={(f) => {
+                    setPlaying(false);
+                    setFrame(f);
+                  }}
+                  testId="inspector"
+                />
+              )}
+              {panels.diagnostics && page !== "physics" && diagnosticsPane}
             </div>
           )}
-        </section>
 
-        <DiagnosticsPane
-          report={report}
-          busy={busy}
-          applied={applied}
-          selectedId={selectedId}
-          previewing={previewing}
-          onAutoFix={() => void onAutoFix()}
-          onFlyTo={(id) => {
-            flyTo(id);
-            revealNode(id);
-          }}
-          onPreviewFix={setPreviewing}
-          onApplyFix={(d) => void onApplyFix(d)}
-        />
+          <Timeline
+            frames={report?.frames ?? []}
+            frame={frame}
+            events={collisionEvents}
+            triggers={report?.triggerEvents ?? []}
+            speed={speed}
+            onSpeed={setSpeed}
+            onFrame={setFrame}
+            onPlayingChange={setPlaying}
+          />
+        </div>
+
+        {page === "media" && (
+          <MediaPage
+            presetIndex={presetIndex}
+            sceneName={sceneName}
+            onLoadPreset={loadPreset}
+            onImport={(json, fileName) => {
+              setText(json);
+              setApplied([]);
+              setSelectedId(null);
+              setPresetKey((k) => k + 1);
+              setPage("edit");
+              setToast(`Imported ${fileName}`);
+            }}
+          />
+        )}
+        {page === "nodes" && (
+          <div className="hs-page hs-nodes-page" data-testid="nodes-page">
+            <NodeGraphView scene={compiled?.scene ?? null} report={report} selectedId={selectedId} onSelect={(id) => setSelectedId(id)} testId="node-graph-page" />
+            <Inspector
+              scene={compiled?.scene ?? null}
+              resolved={compiled?.resolved ?? null}
+              report={report}
+              selectedId={selectedId}
+              frameIndex={Math.min(frame, lastFrame)}
+              frameCount={frameCount}
+              onFrame={setFrame}
+            />
+          </div>
+        )}
+        {page === "physics" && <PhysicsPage report={report} resolved={compiled?.resolved ?? null} frame={Math.min(frame, lastFrame)} diagnostics={diagnosticsPane} />}
+        {page === "deliver" && (
+          <DeliverPage
+            scene={compiled?.scene ?? null}
+            resolved={compiled?.resolved ?? null}
+            queue={queue}
+            onQuickExport={(format, playable) => onExport(format, playable)}
+            onAddJob={(format, playable) => {
+              if (compiled !== null) setQueue((q) => enqueueJob(q, format, compiled.scene, playable));
+            }}
+            onRenderAll={() => void runJobs(queue.filter((j) => j.status === "queued"))}
+            onRemoveJob={(id) => setQueue((q) => q.filter((j) => j.id !== id))}
+            onClearDone={() => setQueue((q) => q.filter((j) => j.status !== "done"))}
+          />
+        )}
       </main>
 
-      <TimelineBar frameCount={frameCount} frame={frame} playing={playing} events={collisionEvents} onFrame={setFrame} onPlayingChange={setPlaying} />
+      <nav className="hs-pagebar" aria-label="Pages">
+        <div className="hs-pagebar-mark">
+          <span className="hs-mark-glyph" aria-hidden="true" />
+          HyperStage <span title={`v${STUDIO_VERSION}`}>3.1</span>
+          <small data-testid="version">v{STUDIO_VERSION}</small>
+        </div>
+        <div className="hs-pagebar-tabs" role="tablist">
+          {PAGES.map((p) => (
+            <button key={p.id} type="button" role="tab" className="hs-page-tab" aria-selected={page === p.id} onClick={() => goToPage(p.id)} data-testid={p.testId} title={`${p.hint} (${p.shortcut})`}>
+              <Icon name={PAGE_ICON[p.id]} size={20} />
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="hs-pagebar-right">
+          <button type="button" className="hs-icon-btn" onClick={() => goToPage("media")} title="Home: Media page" aria-label="Home" data-testid="home">
+            <Icon name="home" size={17} />
+          </button>
+          <button type="button" className="hs-icon-btn" onClick={() => setByokOpen(true)} title="Settings: AI provider keys" aria-label="Settings" data-testid="settings">
+            <Icon name="gear" size={17} />
+          </button>
+        </div>
+      </nav>
 
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
 
@@ -559,6 +816,7 @@ export function App() {
           setPresetKey((k) => k + 1);
           setSelectedId(null);
           setByokOpen(false);
+          setPage("edit");
           setToast("Generated world loaded");
         }}
       />

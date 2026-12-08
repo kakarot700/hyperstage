@@ -1,17 +1,14 @@
 import { useMemo } from "react";
-import type { ResolvedScene, SceneAST, Vec3 } from "@hyperstage/core";
+import type { ResolvedScene, SceneAST } from "@hyperstage/core";
 import type { LintReport } from "@hyperstage/spatial-linter";
-import { buildSceneTree, inspectNode } from "../lib/sceneTree";
+import { buildSceneTree } from "../lib/sceneTree";
 import type { TreeIcon } from "../lib/sceneTree";
 
 export interface SceneTreeProps {
   scene: SceneAST | null;
   resolved: ResolvedScene | null;
   report: LintReport | null;
-  frameIndex: number;
   selectedId: string | null;
-  collapsed: boolean;
-  onCollapsedChange: (collapsed: boolean) => void;
   onSelect: (nodeId: string) => void;
   onFocus: (nodeId: string) => void;
 }
@@ -90,39 +87,16 @@ function NodeIcon({ icon }: { icon: TreeIcon }) {
   }
 }
 
-const vec = (v: Vec3 | null): string => (v === null ? "—" : `[${v.map((x) => x.toFixed(3)).join(", ")}]`);
-
-/** Collapsible outliner (snapTo hierarchy) with a live Properties Inspector for the selection. */
-export function SceneTree({ scene, resolved, report, frameIndex, selectedId, collapsed, onCollapsedChange, onSelect, onFocus }: SceneTreeProps) {
+/** Resolve Media Pool–style outliner (snapTo hierarchy). Selection drives the Inspector panel. */
+export function SceneTree({ scene, resolved, report, selectedId, onSelect, onFocus }: SceneTreeProps) {
   const rows = useMemo(() => (scene === null ? [] : buildSceneTree(scene, report, resolved)), [scene, report, resolved]);
-  const inspection = useMemo(() => {
-    if (scene === null || resolved === null || selectedId === null) return null;
-    try {
-      return inspectNode(scene, resolved, report, selectedId, frameIndex);
-    } catch {
-      return null;
-    }
-  }, [scene, resolved, report, selectedId, frameIndex]);
 
   return (
-    <aside className="hs-pane hs-tree" data-collapsed={collapsed} aria-label="Scene tree" data-testid="scene-tree">
+    <aside className="hs-pane hs-tree" aria-label="Scene tree" data-testid="scene-tree">
       <div className="hs-pane-head">
-        <button
-          type="button"
-          className="hs-tree-toggle"
-          onClick={() => onCollapsedChange(!collapsed)}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "Expand scene tree" : "Collapse scene tree"}
-          title={collapsed ? "Expand scene tree" : "Collapse scene tree"}
-        >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-            <rect x="1.8" y="2.4" width="12.4" height="11.2" rx="2" />
-            <path d="M6 2.4v11.2" />
-          </svg>
-        </button>
         <span className="hs-tree-title">Scene Tree</span>
-        <span className="hs-spacer hs-tree-title" />
-        <span className="hs-badge hs-tree-title">{rows.length}</span>
+        <span className="hs-spacer" />
+        <span className="hs-badge">{rows.length}</span>
       </div>
       <div className="hs-tree-body" role="tree" aria-label="Scene nodes">
         {rows.map((row) => (
@@ -157,43 +131,6 @@ export function SceneTree({ scene, resolved, report, frameIndex, selectedId, col
           </button>
         ))}
       </div>
-      <div className="hs-inspector" data-testid="inspector">
-        <div className="hs-inspector-title">
-          Properties
-          <span className="hs-spacer" />
-          {inspection !== null && <span className="hs-badge">{inspection.kind}</span>}
-        </div>
-        {inspection === null ? (
-          <div className="hs-note">Select a node in the tree or viewport.</div>
-        ) : (
-          <>
-            <Prop label="id" value={inspection.id} />
-            <Prop label="center" value={vec(inspection.center)} />
-            <Prop label="min" value={vec(inspection.min)} />
-            <Prop label="max" value={vec(inspection.max)} />
-            <Prop label="size" value={vec(inspection.size)} />
-            <Prop label="snapTo" value={inspection.snap ?? "—"} />
-            <Prop label="body" value={inspection.mass !== null ? `${inspection.body} · ${inspection.mass.toFixed(2)}kg` : inspection.body} />
-            {inspection.framePosition !== null && (
-              <>
-                <Prop label={`t=${frameIndex + 1}`} value={vec(inspection.framePosition)} />
-                <Prop label="Δ rest" value={inspection.displacement !== null ? `${inspection.displacement.toFixed(3)}m` : "—"} />
-                <Prop label="speed" value={inspection.speed !== null ? `${inspection.speed.toFixed(3)}m/s` : "—"} />
-              </>
-            )}
-            <Prop label="lint" value={inspection.diagnostics.length > 0 ? inspection.diagnostics.join(", ") : "clean"} />
-          </>
-        )}
-      </div>
     </aside>
-  );
-}
-
-function Prop({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="hs-prop">
-      <span className="hs-prop-label">{label}</span>
-      <span className="hs-prop-value">{value}</span>
-    </div>
   );
 }

@@ -7,6 +7,8 @@ import { gameCameraModeOf } from "../lib/playMode";
 export interface GameViewportProps {
   /** The compiled scene (prefab instances already expanded); it must have a `player`. */
   resolved: ResolvedScene;
+  /** Renderer pixel ratio: 1 for the proxy-resolution preview, undefined for full resolution. */
+  pixelRatio?: number;
   onExit: () => void;
 }
 
@@ -14,7 +16,7 @@ export interface GameViewportProps {
  * Play Mode for game scenes: mounts the shared `createGameView` (third-person by default, HUD,
  * combat, procedural SFX, R respawn, M mute, C camera) over the viewport and disposes it on exit.
  */
-export function GameViewport({ resolved, onExit }: GameViewportProps) {
+export function GameViewport({ resolved, pixelRatio, onExit }: GameViewportProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
@@ -27,6 +29,7 @@ export function GameViewport({ resolved, onExit }: GameViewportProps) {
       scene: resolved,
       cameraMode: gameCameraModeOf(resolved.sourceScene),
       title: resolved.sourceScene.name,
+      ...(pixelRatio === undefined ? {} : { pixelRatio }),
     });
     view.canvas.dataset.testid = "game-canvas";
     view.canvas.tabIndex = 0;
@@ -41,7 +44,7 @@ export function GameViewport({ resolved, onExit }: GameViewportProps) {
       if (document.pointerLockElement !== null) document.exitPointerLock();
       view.dispose();
     };
-  }, [resolved]);
+  }, [resolved, pixelRatio]);
 
   return <div ref={hostRef} className="hs-game-host" data-testid="game-view" />;
 }

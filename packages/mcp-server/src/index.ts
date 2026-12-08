@@ -38,7 +38,7 @@ async function guard(run: () => Promise<Record<string, unknown>> | Record<string
   }
 }
 
-export const SERVER_VERSION = "3.0.0";
+export const SERVER_VERSION = "3.1.0";
 
 const sceneJson = z.string().min(2).describe("SceneAST serialized as JSON ({ name, gravity, skyColor, nodes })");
 

@@ -34,6 +34,8 @@ export interface CreateGameViewOptions {
   seed?: number;
   /** Curved-surface tessellation for scene meshes (default 32). */
   segments?: number;
+  /** v3.1: renderer pixel ratio (default min(devicePixelRatio, 2)); Studio passes 1 for its proxy preview. */
+  pixelRatio?: number;
 }
 
 /** Render data for every geometry node of a resolved scene (instances expanded, terrain/CSG meshed). */
@@ -87,6 +89,7 @@ export function createGameView(options: CreateGameViewOptions): GameViewHandle &
     seed: options.seed ?? 1,
     muted: options.muted ?? false,
     ...(options.cameraMode === undefined ? {} : { cameraMode: options.cameraMode }),
+    ...(options.pixelRatio === undefined ? {} : { pixelRatio: options.pixelRatio }),
   };
   return { ...mountGameView(runtime), world };
 }

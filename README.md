@@ -1,17 +1,21 @@
 # HyperStage
 
 [![CI](https://github.com/kakarot700/hyperstage/actions/workflows/ci.yml/badge.svg)](https://github.com/kakarot700/hyperstage/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.0.0-6366f1.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-3.1.0-e64b3c.svg)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6366f1.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-7%20tools-22d3ee.svg)](https://modelcontextprotocol.io)
 [![Rapier3D WASM](https://img.shields.io/badge/physics-Rapier3D%20WASM-f59e0b.svg)](https://rapier.rs)
 [![Benchmark](https://img.shields.io/badge/spatial%20benchmark-10%2F10-10b981.svg)](benchmarks/BENCHMARK.md)
 
-**v3.0 — a deterministic 3D game engine, physics, robotics and CAD compiler built for AI coding agents.**
+**v3.1 — a deterministic 3D game engine, physics, robotics and CAD compiler built for AI coding agents, with a DaVinci Resolve-style Studio.**
 
 Agents describe worlds as a typed **SceneAST** (JSON or zero-DOM TSX) and place objects **relationally** with `snapTo` instead of guessing coordinates. HyperStage resolves the anchors, carves CSG solids, simulates joints and motors for 180 ticks in Rapier3D, and returns a **spatial lint report** with a machine-applicable fix for every problem. Clean scenes export to binary glTF (`.glb`), watertight binary STL (`.stl`) for 3D printing, or a standalone playable `.html`.
 
 **New in v3.0:** HyperStage compiles complete, playable 3D action games from one SceneAST. Reusable **prefabs**, seeded **terrain** heightfields, a **player** controller with a blaster, **entities** (patrolling / chasing / turret enemies, health / coin / key pickups, checkpoints, hazards and key-locked doors), a glass **HUD**, procedural **WebAudio** SFX (`@hyperstage/audio`, zero dependencies, no audio files) and a sixth compiler pass, **E06_BROKEN_GAMEPLAY_LOOP**, that proves every enemy stands on real ground and every required key is reachable before the level ships.
+
+**New in v3.1:** the Studio is redesigned as a DaVinci Resolve-style workspace: charcoal panels, a red playhead, and a bottom page bar with **Media · Edit · Nodes · Physics · Deliver** pages (see [Studio](#studio)).
+
+![HyperStage Studio Edit page](verification/studio.png)
 
 ## Preset 7 · Chrono Citadel — a complete 3D action adventure
 
@@ -87,7 +91,7 @@ flowchart LR
   A -->|files| C["@hyperstage/cli<br/>init · lint · sim · export"]
   M --> CORE
   C --> CORE
-  S["apps/studio<br/>three.js IDE + Play Mode"] --> CORE
+  S["apps/studio<br/>Resolve-style IDE + Play Mode"] --> CORE
   subgraph CORE["@hyperstage/core"]
     P["Zod v4 schema<br/>+ JSX runtime"] --> PF["prefab expansion"]
     PF --> R["Kahn snapTo resolver"]
@@ -241,7 +245,7 @@ The six passes run in this order, and `autoFixScene` repairs in priority order E
 
 ## MCP server
 
-`node packages/mcp-server/bin/hyperstage-mcp.js` (stdio, server version 3.0.0). Tools:
+`node packages/mcp-server/bin/hyperstage-mcp.js` (stdio, server version 3.1.0). Tools:
 
 1. `hyperstage_compile_and_lint({ sceneJson })` — E01–E06 report (plus the `gameplay` summary for game scenes)
 2. `hyperstage_inspect_bounds({ sceneJson })`
@@ -298,11 +302,34 @@ stdio_servers = [
 
 ## Studio
 
-An obsidian IDE (`#08090A`) built on three.js: procedural room-environment lighting, exponential fog, an UnrealBloom → ACES filmic tone-mapping pipeline, PCF shadows and PBR material presets. Around the viewport sit a scene-tree outliner with a properties inspector, a syntax-highlighted Scene DSL editor with per-line error markers, HUD pills (X-Ray, Trails, NavPath, play mode, camera presets), a diagnostics panel with one-click **Auto-Fix Spatial Errors**, a 180-frame physics timeline with collision markers and 0.25×–2× speeds, `.html` / `.glb` / `.stl` export, a command palette (`Ctrl K`) and a BYOK Gemini/Mistral generator that runs Generate → Lint → Auto-Repair (key kept in `localStorage`).
+A DaVinci Resolve-style workspace built on three.js (procedural room-environment lighting, fog, UnrealBloom → ACES filmic tone mapping, PCF shadows and PBR material presets). It follows Resolve's look and layout: charcoal panels (`#1f1f22` / `#28282b` / `#313135`) with thin `#0d0d0f` separators, muted grey 11–12 px text, uppercase panel headers, 2 px controls and a single orange-red accent (`#e64b3c`) for the playhead and active states. It uses no Blackmagic logos, icons or assets: every icon is an inline SVG drawn for HyperStage.
 
-Presets: 1 Broken Tower → Auto-Fixed Castle · 2 Motorized Rover & Drawbridge · 3 Playable Parkour Arena · 4 CSG Villa · 5 Rube Goldberg Marble Cascade · 6 3D-Printable Planetary Gearset · 7 Chrono Citadel.
+- **Top bar:** panel toggles on the left (Scene Tree, DSL, Nodes, Inspector, Diagnostics), the project name `HyperStage — <scene>` in the center, and **AI Generate** and **Commands** (`Ctrl K`) on the right.
+- **Page bar** at the bottom: centered icon and label tabs, the HyperStage 3.1 mark on the left, and home and settings on the right. `Shift+2/4/5/6/8` switch pages, matching Resolve's shortcuts.
 
-**Play Mode.** For a scene with a `player`, **PLAY GAME** mounts the same game view the HTML exporter ships (entities, HUD, input, audio) over the viewport; `Esc` or **EXIT PLAY** returns to the editor. Scenes with only a `spawn` keep the v2 walk-through. Prefab instances appear in the scene tree with their expanded children one level deeper.
+| | |
+| --- | --- |
+| ![Media page](verification/resolve-media.png) | ![Edit page](verification/resolve-edit.png) |
+| **Media**: the 7 presets as thumbnail clips in bins (front-elevation silhouettes drawn from the resolved geometry), with clip metadata and a **JSON import**. Clicking a clip loads it and opens Edit. | **Edit**: scene tree and the syntax-highlighted Scene DSL on the left, the viewer in the center, the Inspector and Diagnostics on the right, and the timeline below. |
+| ![Nodes page](verification/resolve-nodes.png) | ![Physics page](verification/resolve-physics.png) |
+| **Nodes**: a read-only, Fusion-style SVG node graph of the scene. It draws solids, CSG with its base/tool operands, terrain, prefabs → instances, entities and the player, with wires for snapTo, CSG operands, joints, triggers, doors, drops and the spawn. Drag to pan, scroll to zoom, click a node to select it. | **Physics** (the Color page analogue): the E01–E06 checks, the diagnostics list with one-click **Auto-Fix**, and four SVG scopes: per-pass ms, awake bodies over the rollout (with the playhead), body counts and diagnostics per code. |
+| ![Deliver page](verification/resolve-deliver.png) | |
+| **Deliver**: render settings (`.html` / `.glb` / `.stl`, file name, the **Playable game** flag for scenes with a player), a front-elevation output preview, **Quick Export**, and a render queue with per-job status and output size. **Render All** renders the queued jobs. | |
+
+**Viewer.** The header shows the scene name, the viewer zoom against a 1920×1080 timeline, a **Proxy** toggle (Play Mode renders at 0.75× pixel ratio), the X-Ray / Trails / NavPath overlays and lint stats. Under it is the transport (⏮ ◀ ■ ▶ ⏭ loop), a Resolve-style timecode (`00:00:02:14`, 60 fps) and the Play Mode toggle.
+
+**Timeline.** A time ruler and a red playhead line with its handle sit above three tracks:
+- **V1** "Physics rollout": the 180-frame clip, with the awake-bodies curve as its thumbnail strip.
+- **A1** "SFX": impact and trigger events from the rollout.
+- **M**: clickable collision markers.
+
+Speeds run 0.25× to 2×.
+
+**Inspector.** Rows are dense: label on the left, value on the right, and X/Y/Z cells for vectors. The frame field is drag-to-scrub.
+
+Presets: 1 Broken Tower → Auto-Fixed Castle · 2 Motorized Rover & Drawbridge · 3 Playable Parkour Arena · 4 CSG Villa · 5 Rube Goldberg Marble Cascade · 6 3D-Printable Planetary Gearset · 7 Chrono Citadel. Digits `1`–`7` load them from any page.
+
+**Play Mode.** For a scene with a `player`, **PLAY GAME** (in the transport bar) mounts the same game view the HTML exporter ships (entities, HUD, input, audio) over the viewer. `Esc` or **EXIT PLAY** returns to the editor. Scenes with only a `spawn` keep the v2 walk-through. Prefab instances appear in the scene tree with their expanded children one level deeper. The BYOK Gemini/Mistral generator (**AI Generate**, or the gear icon) runs Generate → Lint → Auto-Repair and keeps the key in `localStorage`.
 
 ## Audio
 
@@ -318,7 +345,7 @@ Presets: 1 Broken Tower → Auto-Fixed Castle · 2 Motorized Rover & Drawbridge 
 node verification/verify-studio.mjs
 ```
 
-The script builds the studio, serves `vite preview` on port 4173 and drives it with headless Chromium at 1440×900 @2x: Preset 1 before and after Auto-Fix, timeline scrub and play, presets 2–7 each linting VALID, then Preset 7 in Play Mode (sim ticks, W walks, E fires, HUD visible, zero console errors, clean exit), the playable `.html` export, and `.glb` / `.stl` downloads. It writes the screenshots above plus `verification/verification-log.txt`, and exits non-zero on any console error, page error or failed check.
+The script builds the studio, serves `vite preview` on port 4173 and drives it with headless Chromium at 1440×900 @2x: the Resolve shell (title, page tabs, panel toggles, timecode), the Physics page on the broken Preset 1, Preset 1 before and after Auto-Fix, timeline scrub and play, the Media page, presets 2–7 loaded from Media and each linting VALID, the Edit page (tracks, red playhead, transport, inspector) and the Nodes page (CSG operand wires, click-to-select), then Preset 7 in Play Mode (sim ticks, W walks, E fires, HUD visible, zero console errors, clean exit), and the Deliver page: the playable `.html` export, `.glb` / `.stl` downloads and a Render All queue. It writes the screenshots above plus `verification/verification-log.txt`, and exits non-zero on any console error, page error or failed check.
 
 Full green gate (the same steps CI runs on Node 22):
 

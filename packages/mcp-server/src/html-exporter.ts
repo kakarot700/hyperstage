@@ -178,7 +178,7 @@ function safeJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-export const HYPERSTAGE_VERSION = "3.0.0";
+export const HYPERSTAGE_VERSION = "3.1.0";
 export const HYPERSTAGE_REPO_URL = "https://github.com/kakarot700/hyperstage";
 
 const RUNTIME = String.raw`

@@ -1,4 +1,4 @@
-export type CommandGroup = "Presets" | "Spatial" | "View" | "Camera" | "File";
+export type CommandGroup = "Pages" | "Presets" | "Spatial" | "View" | "Camera" | "File";
 
 export interface Command {
   id: string;

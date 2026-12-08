@@ -1,6 +1,6 @@
 {
   "name": "@hyperstage/mcp-server",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Model Context Protocol stdio server exposing the HyperStage compiler, linter, simulator, and HTML exporter.",
   "license": "MIT",
   "type": "module",

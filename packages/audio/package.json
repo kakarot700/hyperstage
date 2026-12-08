@@ -1,6 +1,6 @@
 {
   "name": "@hyperstage/audio",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Zero-dependency procedural WebAudio SFX engine: sounds as data, pure-JS offline renderer, first-input unlock and mute toggle.",
   "license": "MIT",
   "type": "module",

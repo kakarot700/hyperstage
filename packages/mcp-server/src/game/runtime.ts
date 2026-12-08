@@ -51,6 +51,8 @@ export interface GameViewRuntime {
   exposeDebugHook?: boolean;
   /** Simulation seed (default 1). */
   seed?: number;
+  /** v3.1: renderer pixel ratio (default min(devicePixelRatio, 2)); 1 renders a proxy-resolution preview. */
+  pixelRatio?: number;
 }
 
 export interface GameViewDebugInfo {
@@ -172,7 +174,7 @@ export function mountGameView(rt: GameViewRuntime): GameViewHandle {
   disposers.push(() => root.remove());
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(win.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(rt.pixelRatio !== undefined && rt.pixelRatio > 0 ? rt.pixelRatio : Math.min(win.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

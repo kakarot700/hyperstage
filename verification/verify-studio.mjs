@@ -94,6 +94,16 @@ async function main() {
 
   const status = () => page.locator('[data-testid="lint-status"]').textContent();
   const frameLabel = () => page.getByTestId("frame-label").textContent();
+  const goToPage = async (id) => {
+    await page.getByTestId(`page-${id}`).click();
+    await page.waitForFunction((tid) => document.querySelector(`[data-testid="${tid}"]`)?.getAttribute("aria-selected") === "true", `page-${id}`, { timeout: 10000 });
+  };
+  // v3.1: presets are thumbnail clips on the Media page; clicking one loads it and opens the Edit page.
+  const loadPresetFromMedia = async (index) => {
+    await goToPage("media");
+    await page.getByTestId(`preset-${index}`).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="page-edit"]')?.getAttribute("aria-selected") === "true", null, { timeout: 10000 });
+  };
 
   // Preset 1: broken tower.
   await page.goto(URL, { waitUntil: "load" });
@@ -104,6 +114,40 @@ async function main() {
   note(`preset1 initial status: ${before}`);
   check(before !== "VALID" && /ERROR/i.test(before), "preset 1 loads with spatial errors");
   await page.screenshot({ path: join(OUT, "preset1-before.png") });
+
+  // v3.1 Resolve-style shell: top bar panel toggles, centered project title, bottom page bar.
+  const shell = await page.evaluate(() => ({
+    title: document.querySelector('[data-testid="project-title"]')?.textContent ?? "",
+    tabs: [...document.querySelectorAll('.hs-pagebar [role="tab"]')].map((t) => t.textContent?.trim()),
+    toggles: [...document.querySelectorAll(".hs-panel-toggle")].map((t) => t.textContent?.trim()),
+    version: document.querySelector('[data-testid="version"]')?.textContent ?? "",
+  }));
+  note(`shell: ${JSON.stringify(shell)}`);
+  check(
+    shell.title.startsWith("HyperStage — ") &&
+      JSON.stringify(shell.tabs) === JSON.stringify(["Media", "Edit", "Nodes", "Physics", "Deliver"]) &&
+      shell.toggles.length === 5 &&
+      shell.version === "v3.1.0",
+    "Resolve shell: project title, 5 page tabs, 5 panel toggles, v3.1.0",
+  );
+  check(/^\d{2}:\d{2}:\d{2}:\d{2}$/.test(((await frameLabel()) ?? "").trim()), "viewer timecode reads HH:MM:SS:FF");
+
+  // Physics page (Color-page analogue) on the broken preset: E01–E06 checks, diagnostics list, 4 scopes.
+  await goToPage("physics");
+  await page.waitForSelector('[data-testid="physics-page"] [data-testid="scope-passes"] rect', { timeout: 15000 });
+  const physics = await page.evaluate(() => ({
+    checks: document.querySelectorAll('[data-testid^="check-E0"]').length,
+    e01: document.querySelector('[data-testid="check-E01"]')?.getAttribute("data-state"),
+    scopes: document.querySelectorAll('[data-testid="scopes"] figure').length,
+    cards: document.querySelectorAll('[data-testid="physics-page"] [data-testid="diagnostic-card"]').length,
+    passBars: document.querySelectorAll('[data-testid="scope-passes"] .hs-scope-bar').length,
+  }));
+  note(`physics page: ${JSON.stringify(physics)}`);
+  check(physics.checks === 6 && physics.e01 === "err" && physics.scopes === 4 && physics.cards > 0 && physics.passBars === 6, "Physics page renders E01–E06 checks, diagnostics and 4 scopes");
+  await page.screenshot({ path: join(OUT, "resolve-physics.png") });
+  await page.keyboard.press("Shift+Digit4");
+  await page.waitForFunction(() => document.querySelector('[data-testid="page-edit"]')?.getAttribute("aria-selected") === "true", null, { timeout: 10000 });
+  check(await page.getByTestId("viewport-canvas").isVisible(), "Shift+4 returns to the Edit page with the viewer");
 
   // Apply the auto-fix.
   await page.getByTestId("autofix").click();
@@ -145,8 +189,21 @@ async function main() {
     { index: 5, title: "Rube Goldberg Marble Cascade", shot: null, scrub: null },
     { index: 6, title: "3D-Printable Planetary Gearset", shot: "preset6-gearset.png", scrub: null },
   ];
+  // Media page: the 7 presets as thumbnail clips plus a JSON import tile.
+  await goToPage("media");
+  const media = await page.evaluate(() => ({
+    clips: document.querySelectorAll('[data-testid="media-page"] [data-testid^="preset-"]').length,
+    thumbs: document.querySelectorAll('[data-testid="media-page"] .hs-clip-thumb svg rect').length,
+    importTile: document.querySelector('[data-testid="import-json"]') !== null,
+    p7: document.querySelector('[data-testid="preset-7"]')?.textContent ?? "",
+  }));
+  note(`media page: ${JSON.stringify({ ...media, thumbs: media.thumbs })}`);
+  check(media.clips === 7 && media.thumbs > 7 * 3 && media.importTile, "Media page renders 7 preset thumbnails and a JSON import");
+  await page.screenshot({ path: join(OUT, "resolve-media.png") });
+  await goToPage("edit");
+
   for (const preset of showcase) {
-    await page.getByTestId(`preset-${preset.index}`).click();
+    await loadPresetFromMedia(preset.index);
     await page.waitForFunction(
       (title) => {
         const editor = document.querySelector('[data-testid="scene-editor"]');
@@ -165,10 +222,66 @@ async function main() {
     note(`preset${preset.index} status: ${(await status())?.trim()}`);
     check(((await status())?.trim() ?? "") === "VALID", `preset ${preset.index} (${preset.title}) lints VALID`);
     if (preset.shot !== null) await page.screenshot({ path: join(OUT, preset.shot) });
+    if (preset.index === 2) {
+      // Edit page: viewer, transport, inspector and the pro timeline with V1/A1/markers and a red playhead.
+      await page.locator('[data-testid="scene-tree"] [role="treeitem"]').nth(1).click();
+      // Re-scrub: the preset's compile can land after the first scrub and reset the playhead.
+      const rulerBox = await page.getByTestId("scrubber").boundingBox();
+      if (rulerBox !== null) await page.mouse.click(rulerBox.x + rulerBox.width * 0.75, rulerBox.y + rulerBox.height / 2);
+      await page.waitForTimeout(800);
+      const edit = await page.evaluate(() => ({
+        tracks: [...document.querySelectorAll(".hs-tl-head b")].map((b) => b.textContent),
+        clip: document.querySelector('.hs-tl-clip[data-kind="video"]') !== null,
+        playhead: (() => {
+          const el = document.querySelector('[data-testid="playhead"]');
+          return el instanceof HTMLElement ? getComputedStyle(el).backgroundColor : "";
+        })(),
+        sfx: document.querySelectorAll('[data-testid="sfx-event"]').length,
+        markers: document.querySelectorAll('[data-testid="collision-dot"]').length,
+        transport: ["transport-first", "transport-reverse", "transport-stop", "play", "transport-last", "transport-loop"].every((t) => document.querySelector(`[data-testid="${t}"]`) !== null),
+        zoom: document.querySelector('[data-testid="viewer-zoom"]')?.textContent ?? "",
+        inspectorRows: document.querySelectorAll('[data-testid="inspector"] .hs-prop').length,
+        frame: document.querySelector('[data-testid="frame-label"]')?.textContent ?? "",
+      }));
+      note(`edit page: ${JSON.stringify(edit)}`);
+      check(
+        JSON.stringify(edit.tracks) === JSON.stringify(["V1", "A1", "M"]) &&
+          edit.clip &&
+          edit.playhead === "rgb(230, 75, 60)" &&
+          edit.sfx >= edit.markers &&
+          edit.transport &&
+          /^\d+%$/.test(edit.zoom) &&
+          edit.inspectorRows >= 8 &&
+          edit.frame !== "00:00:00:00",
+        "Edit page renders viewer, transport, inspector and V1/A1/M timeline with a red playhead",
+      );
+      await page.screenshot({ path: join(OUT, "resolve-edit.png") });
+      await page.screenshot({ path: join(OUT, "studio.png") });
+    }
+    if (preset.index === 4) {
+      // Nodes page: Fusion-style graph with CSG operand wires; clicking a node selects it.
+      await goToPage("nodes");
+      await page.waitForSelector('[data-testid="node-graph"] [data-graph-node]', { timeout: 15000 });
+      const graph = await page.evaluate(() => ({
+        nodes: document.querySelectorAll('[data-testid="node-graph"] [data-graph-node]').length,
+        operands: document.querySelectorAll('[data-testid="node-graph"] .hs-graph-edge[data-kind="operand"]').length,
+        edges: document.querySelectorAll('[data-testid="node-graph"] .hs-graph-edge').length,
+      }));
+      const csgNode = page.locator('[data-testid="node-graph"] [data-graph-node][data-kind="csg"]').first();
+      await csgNode.click();
+      await page.waitForTimeout(300);
+      const selected = await csgNode.getAttribute("aria-selected");
+      note(`nodes page: ${JSON.stringify(graph)} selected=${selected}`);
+      check(graph.nodes > 10 && graph.operands >= 2 && graph.edges > graph.operands && selected === "true", "Nodes page renders the scene graph with CSG operand edges and click-to-select");
+      await page.screenshot({ path: join(OUT, "resolve-nodes.png") });
+      await goToPage("edit");
+    }
   }
 
   // Preset 7 (v3): Chrono Citadel loads as a tab, renders terrain + prefab instances in edit mode,
   // and Play Mode mounts the full game view (HUD, sim ticks, input) with zero console errors.
+  await goToPage("media");
+  check(((await page.getByTestId("preset-7").textContent()) ?? "").includes("Chrono Citadel"), "preset 7 tab is labelled Chrono Citadel");
   await page.getByTestId("preset-7").click();
   await page.waitForFunction(
     () => {
@@ -183,7 +296,6 @@ async function main() {
   // switches to preset 7's nodes only once its compile has finished.
   await page.waitForSelector('[data-testid="scene-tree"] [data-kind="terrain"]', { timeout: 90000 });
   await page.waitForFunction(() => document.querySelector('[data-testid="lint-status"]')?.textContent?.trim() === "VALID", null, { timeout: 90000 });
-  check(((await page.getByTestId("preset-7").textContent()) ?? "").includes("Chrono Citadel"), "preset 7 tab is labelled Chrono Citadel");
   check(((await status())?.trim() ?? "") === "VALID", "preset 7 (Chrono Citadel) lints VALID");
   check((await page.locator('[data-testid="scene-tree"] [data-kind="terrain"]').count()) === 1, "scene tree lists the terrain");
   const instanceRows = await page.locator('[data-testid="scene-tree"] [data-kind="instance"]').count();
@@ -253,6 +365,12 @@ async function main() {
   check((await page.locator(".hsg-root").count()) === 0, "exiting Play Mode disposes the game view");
   check(await page.getByTestId("viewport-canvas").isVisible(), "edit viewport is back after Play Mode");
 
+  // Deliver page: render settings, preview and render queue. Quick Export renders and queues each job.
+  await goToPage("deliver");
+  check(
+    (await page.getByTestId("deliver-filename").textContent()) === "chrono-citadel.html" && (await page.getByTestId("deliver-playable").isChecked()),
+    "Deliver page offers the playable-game .html for preset 7",
+  );
   // In-browser HTML export of the game scene inlines the game runtime and the audio engine.
   {
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByTestId("export").click()]);
@@ -270,6 +388,17 @@ async function main() {
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.getByTestId(testId).click()]);
     check(download.suggestedFilename().endsWith(ext), `${testId} downloads a ${ext} file`);
   }
+  // Queue an extra .stl job, then Render All.
+  await page.getByTestId("format-stl").click();
+  await page.getByTestId("deliver-add").click();
+  const [queued] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.getByTestId("deliver-render-all").click()]);
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="render-job"]')].every((j) => j.getAttribute("data-status") === "done"), null, { timeout: 30000 });
+  const jobs = await page.locator('[data-testid="render-job"]').count();
+  note(`render queue: ${jobs} jobs, last ${queued.suggestedFilename()}`);
+  check(jobs === 4 && queued.suggestedFilename() === "chrono-citadel.stl", "Deliver render queue lists 4 finished jobs (3 quick exports + Render All)");
+  await page.getByTestId("format-html").click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, "resolve-deliver.png") });
 
   await browser.close();
   browser = null;
