@@ -422,43 +422,58 @@ export function createGameSimulation(world: GameWorldData, options?: GameSimulat
   const scratch: number[] = [];
   const cp: V = [0, 0, 0];
   /** Pushes a sphere out of static + door triangles. Returns the max upward contact normal seen. */
+  // Sphere being resolved (module-level scratch so the hot path allocates nothing).
+  let rsC: V = cp;
+  let rsRadius = 0;
+  let rsVel: V | null = null;
+  let rsBestUp = -1;
+  /** Pushes the current sphere out of triangle `t` of `src`; true when it touched. */
+  function pushOut(src: ArrayLike<number>, t: number): boolean {
+    const c = rsC;
+    const radius = rsRadius;
+    closestOnTri(c[0], c[1], c[2], src, t * 9, cp);
+    const dx = c[0] - cp[0], dy = c[1] - cp[1], dz = c[2] - cp[2];
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= radius * radius) return false;
+    const d = Math.sqrt(d2);
+    let nx: number, ny: number, nz: number;
+    if (d > 1e-9) { nx = dx / d; ny = dy / d; nz = dz / d; } else {
+      const o = t * 9, s = src;
+      const ux = (s[o + 3] ?? 0) - (s[o] ?? 0), uy = (s[o + 4] ?? 0) - (s[o + 1] ?? 0), uz = (s[o + 5] ?? 0) - (s[o + 2] ?? 0);
+      const wx = (s[o + 6] ?? 0) - (s[o] ?? 0), wy = (s[o + 7] ?? 0) - (s[o + 1] ?? 0), wz = (s[o + 8] ?? 0) - (s[o + 2] ?? 0);
+      nx = uy * wz - uz * wy; ny = uz * wx - ux * wz; nz = ux * wy - uy * wx;
+      const l = vlen(nx, ny, nz) || 1;
+      nx /= l; ny /= l; nz /= l;
+    }
+    const push = radius - d + 1e-5;
+    c[0] += nx * push; c[1] += ny * push; c[2] += nz * push;
+    if (ny > rsBestUp) rsBestUp = ny;
+    const vel = rsVel;
+    if (vel !== null) {
+      const vn = vel[0] * nx + vel[1] * ny + vel[2] * nz;
+      if (vn < 0) { vel[0] -= vn * nx; vel[1] -= vn * ny; vel[2] -= vn * nz; }
+    }
+    return true;
+  }
+  /** Pushes a sphere out of static + door triangles. Returns the max upward contact normal seen. */
   function resolveSphere(c: V, radius: number, vel: V | null): number {
-    let bestUp = -1;
+    rsC = c;
+    rsRadius = radius;
+    rsVel = vel;
+    rsBestUp = -1;
     for (let iter = 0; iter < 4; iter++) {
       let moved = false;
+      // Static triangles near the sphere first, then every door triangle (same order as v3.1).
       queryTriangles(c[0], c[2], radius + 0.05, scratch);
-      const sources: { src: ArrayLike<number>; list: number[] | null; count: number }[] = [{ src: tris, list: scratch, count: scratch.length }];
-      for (const door of doors) sources.push({ src: door.tris, list: null, count: Math.floor(door.tris.length / 9) });
-      for (const source of sources) {
-        for (let k = 0; k < source.count; k++) {
-          const t = source.list === null ? k : (source.list[k] ?? 0);
-          closestOnTri(c[0], c[1], c[2], source.src, t * 9, cp);
-          const dx = c[0] - cp[0], dy = c[1] - cp[1], dz = c[2] - cp[2];
-          const d2 = dx * dx + dy * dy + dz * dz;
-          if (d2 >= radius * radius) continue;
-          const d = Math.sqrt(d2);
-          let nx: number, ny: number, nz: number;
-          if (d > 1e-9) { nx = dx / d; ny = dy / d; nz = dz / d; } else {
-            const o = t * 9, s = source.src;
-            const ux = (s[o + 3] ?? 0) - (s[o] ?? 0), uy = (s[o + 4] ?? 0) - (s[o + 1] ?? 0), uz = (s[o + 5] ?? 0) - (s[o + 2] ?? 0);
-            const wx = (s[o + 6] ?? 0) - (s[o] ?? 0), wy = (s[o + 7] ?? 0) - (s[o + 1] ?? 0), wz = (s[o + 8] ?? 0) - (s[o + 2] ?? 0);
-            nx = uy * wz - uz * wy; ny = uz * wx - ux * wz; nz = ux * wy - uy * wx;
-            const l = vlen(nx, ny, nz) || 1;
-            nx /= l; ny /= l; nz /= l;
-          }
-          const push = radius - d + 1e-5;
-          c[0] += nx * push; c[1] += ny * push; c[2] += nz * push;
-          if (ny > bestUp) bestUp = ny;
-          if (vel !== null) {
-            const vn = vel[0] * nx + vel[1] * ny + vel[2] * nz;
-            if (vn < 0) { vel[0] -= vn * nx; vel[1] -= vn * ny; vel[2] -= vn * nz; }
-          }
-          moved = true;
-        }
+      const count = scratch.length;
+      for (let k = 0; k < count; k++) if (pushOut(tris, scratch[k] ?? 0)) moved = true;
+      for (const door of doors) {
+        const n = Math.floor(door.tris.length / 9);
+        for (let t = 0; t < n; t++) if (pushOut(door.tris, t)) moved = true;
       }
       if (!moved) break;
     }
-    return bestUp;
+    return rsBestUp;
   }
 
   function pointHitsWorld(p: V, radius: number): boolean {
@@ -821,6 +836,11 @@ export function createGameSimulation(world: GameWorldData, options?: GameSimulat
   projectiles = [];
   doors = [];
   visitedCheckpoints = new Set<string>();
+  // Warm-up: one throwaway tick compiles the collision / AI hot paths and touches the broadphase
+  // grid, so the first real tick is not a ~10-20 ms outlier on big levels; reset() then restores the
+  // exact initial state (tick, RNG, log, entities), so results are unchanged.
+  reset();
+  step({ moveX: 0, moveZ: 0, jump: false, fire: false, aimYaw: 0, aimPitch: 0 });
   reset();
 
   return { dt: DT, step, advance, getState, eventLog: () => log.slice(), reset };

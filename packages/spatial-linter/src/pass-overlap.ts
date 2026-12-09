@@ -1,5 +1,6 @@
 import { add, bodyKindOf, roundVec, scale } from "@hyperstage/core";
 import type { ResolvedGeometry, ResolvedScene, SceneNodeBase, Vec3 } from "@hyperstage/core";
+import { broadphaseOf } from "./broadphase.js";
 import { contact, lintMeshOf, meshContact, meshProxyOf, shapeOf } from "./geometry.js";
 import { topAt } from "./pass-navmesh.js";
 import { isTerrain, terrainTopAt } from "./terrain.js";
@@ -64,11 +65,15 @@ export function passOverlap(resolved: ResolvedScene): SpatialDiagnostic[] {
   const diagnostics: SpatialDiagnostic[] = [];
   const geometry = resolved.geometry;
   const shapes = geometry.map((g) => shapeOf(g));
-  for (let i = 0; i < geometry.length; i++) {
+  // Broadphase candidate pairs come back sorted (i, then j), exactly the order of the all-pairs loop.
+  const pairs = broadphaseOf(geometry).candidatePairs();
+  for (let p = 0; p < pairs.length; p += 2) {
+    const i = pairs[p] ?? 0;
+    const j = pairs[p + 1] ?? 0;
     const a = geometry[i];
     const shapeA = shapes[i];
     if (a === undefined || shapeA === undefined) continue;
-    for (let j = i + 1; j < geometry.length; j++) {
+    {
       const b = geometry[j];
       const shapeB = shapes[j];
       if (b === undefined || shapeB === undefined) continue;

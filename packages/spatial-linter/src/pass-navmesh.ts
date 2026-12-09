@@ -1,5 +1,7 @@
-import { add, dot, quatAxes, round6, roundVec, scale } from "@hyperstage/core";
+import { add, dot, quatAxes, round6, roundVec, scale, sub } from "@hyperstage/core";
 import type { GoalNode, ResolvedGeometry, ResolvedScene, SpawnNode, Vec3 } from "@hyperstage/core";
+import { broadphaseOf } from "./broadphase.js";
+import type { Broadphase } from "./broadphase.js";
 import { meshColumnSpans, meshProxyOf, segmentAabb, segmentMesh } from "./geometry.js";
 import { terrainSegmentHit, terrainSurfaceAt } from "./terrain.js";
 import type { SpatialDiagnostic } from "./types.js";
@@ -21,13 +23,6 @@ export interface NavResult {
   waypoints: Vec3[];
   closestReachable: Vec3 | null;
   cells: number;
-}
-
-interface Span {
-  top: number;
-  bottom: number;
-  walkable: boolean;
-  owner: number;
 }
 
 export interface Column {
@@ -134,16 +129,10 @@ class MinHeap {
   }
 }
 
-const DIRS: [number, number][] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
-];
+const DIRS_X = Int8Array.of(1, -1, 0, 0, 1, 1, -1, -1);
+const DIRS_Z = Int8Array.of(0, 0, 1, -1, 1, -1, 1, -1);
+/** Most moves out of one nav cell: 8 directions x MAX_LAYERS landing layers. */
+export const MAX_NAV_MOVES = 8 * MAX_LAYERS;
 
 /** A rasterised walkable-surface grid: per column, the sorted heights of clear walkable layers. */
 export interface NavGrid {
@@ -154,6 +143,10 @@ export interface NavGrid {
   minZ: number;
   columns: Column[];
   geometry: readonly ResolvedGeometry[];
+  /** Layer count per column (index ix * nz + iz); mirrors `columns`. */
+  layerCount: Uint8Array;
+  /** Walkable heights, flat: (ix * nz + iz) * MAX_LAYERS + layer; mirrors `columns`. */
+  layerHeights: Float64Array;
 }
 
 const cellCenterX = (grid: NavGrid, ix: number): number => grid.minX + (ix + 0.5) * grid.cell;
@@ -161,6 +154,8 @@ const cellCenterZ = (grid: NavGrid, iz: number): number => grid.minZ + (iz + 0.5
 const encodeCell = (grid: NavGrid, ix: number, iz: number, layer: number): number => (ix * grid.nz + iz) * MAX_LAYERS + layer;
 /** Id of layer `layer` of column (ix, iz). */
 export const navCellId = encodeCell;
+/** Upper bound (exclusive) of nav cell ids on `grid`. */
+export const navCellCapacity = (grid: NavGrid): number => grid.nx * grid.nz * MAX_LAYERS;
 function decodeCell(grid: NavGrid, id: number): [number, number, number] {
   const layer = id % MAX_LAYERS;
   const c = (id - layer) / MAX_LAYERS;
@@ -172,6 +167,66 @@ export function navCellPoint(grid: NavGrid, id: number): Vec3 {
   const [ix, iz, layer] = decodeCell(grid, id);
   return [cellCenterX(grid, ix), grid.columns[ix * grid.nz + iz]?.heights[layer] ?? 0, cellCenterZ(grid, iz)];
 }
+
+/** Rasterised spans of one body on one grid layout (cached across door rounds). */
+interface BodyRaster {
+  layout: string;
+  columns: Int32Array;
+  tops: Float64Array;
+  bottoms: Float64Array;
+  walkable: Uint8Array;
+}
+
+const rasterCache = new WeakMap<ResolvedGeometry, BodyRaster>();
+
+function rasterizeBody(g: ResolvedGeometry, minX: number, minZ: number, cell: number, nx: number, nz: number, layout: string): BodyRaster {
+  const cached = rasterCache.get(g);
+  if (cached !== undefined && cached.layout === layout) return cached;
+  const cols: number[] = [];
+  const tops: number[] = [];
+  const bottoms: number[] = [];
+  const walk: number[] = [];
+  const mesh = meshProxyOf(g);
+  if (mesh !== null) {
+    // Closed capsule/torus/CSG meshes: every solid interval of the column is a span, so a
+    // doorway leaves only the lintel overhead and the floor beneath stays walkable.
+    for (const [key, list] of meshColumnSpans(mesh, minX, minZ, cell, nx, nz)) {
+      for (const span of list) {
+        cols.push(key);
+        tops.push(span.top);
+        bottoms.push(span.bottom);
+        walk.push(span.topNormalY >= WALKABLE_COS ? 1 : 0);
+      }
+    }
+  } else {
+    const ix0 = Math.max(0, Math.floor((g.min[0] - minX) / cell));
+    const ix1 = Math.min(nx - 1, Math.floor((g.max[0] - minX) / cell));
+    const iz0 = Math.max(0, Math.floor((g.min[2] - minZ) / cell));
+    const iz1 = Math.min(nz - 1, Math.floor((g.max[2] - minZ) / cell));
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const x = minX + (ix + 0.5) * cell;
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const s = topAt(g, x, minZ + (iz + 0.5) * cell);
+        if (s === null) continue;
+        cols.push(ix * nz + iz);
+        tops.push(s.top);
+        bottoms.push(s.bottom);
+        walk.push(s.walkable ? 1 : 0);
+      }
+    }
+  }
+  const raster: BodyRaster = {
+    layout,
+    columns: Int32Array.from(cols),
+    tops: Float64Array.from(tops),
+    bottoms: Float64Array.from(bottoms),
+    walkable: Uint8Array.from(walk),
+  };
+  rasterCache.set(g, raster);
+  return raster;
+}
+
+const EMPTY_HEIGHTS: number[] = [];
 
 /** Rasterises `geometry` into a nav grid whose bounds also cover `points`. */
 export function buildNavGrid(geometry: readonly ResolvedGeometry[], points: readonly Vec3[]): NavGrid {
@@ -204,54 +259,77 @@ export function buildNavGrid(geometry: readonly ResolvedGeometry[], points: read
   const cell = Math.max(NAV_CELL_M, (maxX - minX) / MAX_CELLS_PER_AXIS, (maxZ - minZ) / MAX_CELLS_PER_AXIS);
   const nx = Math.max(1, Math.ceil((maxX - minX) / cell));
   const nz = Math.max(1, Math.ceil((maxZ - minZ) / cell));
-  const cellX = (ix: number): number => minX + (ix + 0.5) * cell;
-  const cellZ = (iz: number): number => minZ + (iz + 0.5) * cell;
+  const n = nx * nz;
+  const layout = `${minX}|${minZ}|${cell}|${nx}|${nz}`;
 
-  // Rasterise every body into per-column vertical spans.
-  const spans: Span[][] = Array.from({ length: nx * nz }, () => []);
-  geometry.forEach((g, owner) => {
-    const mesh = meshProxyOf(g);
-    if (mesh !== null) {
-      // Closed capsule/torus/CSG meshes: every solid interval of the column is a span, so a
-      // doorway leaves only the lintel overhead and the floor beneath stays walkable.
-      for (const [key, list] of meshColumnSpans(mesh, minX, minZ, cell, nx, nz)) {
-        for (const span of list) {
-          spans[key]?.push({ top: span.top, bottom: span.bottom, walkable: span.topNormalY >= WALKABLE_COS, owner });
-        }
-      }
-      return;
+  // Rasterise every body (cached per body object, so door rounds only redo the moved doors), then
+  // bucket the spans per column in body order (a stable counting sort).
+  const rasters = geometry.map((g) => rasterizeBody(g, minX, minZ, cell, nx, nz, layout));
+  const start = new Int32Array(n + 1);
+  let total = 0;
+  for (const r of rasters) {
+    total += r.columns.length;
+    for (let k = 0; k < r.columns.length; k++) {
+      const at = (r.columns[k] ?? 0) + 1;
+      start[at] = (start[at] ?? 0) + 1;
     }
-    const ix0 = Math.max(0, Math.floor((g.min[0] - minX) / cell));
-    const ix1 = Math.min(nx - 1, Math.floor((g.max[0] - minX) / cell));
-    const iz0 = Math.max(0, Math.floor((g.min[2] - minZ) / cell));
-    const iz1 = Math.min(nz - 1, Math.floor((g.max[2] - minZ) / cell));
-    for (let ix = ix0; ix <= ix1; ix++) {
-      for (let iz = iz0; iz <= iz1; iz++) {
-        const s = topAt(g, cellX(ix), cellZ(iz));
-        if (s === null) continue;
-        spans[ix * nz + iz]?.push({ top: s.top, bottom: s.bottom, walkable: s.walkable, owner });
-      }
+  }
+  for (let c = 0; c < n; c++) start[c + 1] = (start[c + 1] ?? 0) + (start[c] ?? 0);
+  const fill = start.slice(0, n);
+  const top = new Float64Array(total);
+  const bottom = new Float64Array(total);
+  const walk = new Uint8Array(total);
+  for (const r of rasters) {
+    for (let k = 0; k < r.columns.length; k++) {
+      const c = r.columns[k] ?? 0;
+      const at = fill[c] ?? 0;
+      fill[c] = at + 1;
+      top[at] = r.tops[k] ?? 0;
+      bottom[at] = r.bottoms[k] ?? 0;
+      walk[at] = r.walkable[k] ?? 0;
     }
-  });
+  }
 
-  const columns: Column[] = spans.map((list) => {
-    const heights: number[] = [];
-    for (const s of list) {
-      if (!s.walkable) continue;
+  const columns: Column[] = new Array<Column>(n);
+  const layerCount = new Uint8Array(n);
+  const layerHeights = new Float64Array(n * MAX_LAYERS);
+  const heights: number[] = [];
+  for (let c = 0; c < n; c++) {
+    const s0 = start[c] ?? 0;
+    const s1 = start[c + 1] ?? 0;
+    heights.length = 0;
+    for (let s = s0; s < s1; s++) {
+      if (walk[s] !== 1) continue;
+      const st = top[s] ?? 0;
       let clear = true;
-      for (const o of list) {
+      for (let o = s0; o < s1; o++) {
         if (o === s) continue;
-        if (o.bottom < s.top + NAV_CLEARANCE_M && o.top > s.top + 0.02) {
+        if ((bottom[o] ?? 0) < st + NAV_CLEARANCE_M && (top[o] ?? 0) > st + 0.02) {
           clear = false;
           break;
         }
       }
-      if (clear && !heights.some((h) => Math.abs(h - s.top) < 0.05)) heights.push(s.top);
+      if (!clear) continue;
+      let duplicate = false;
+      for (const h of heights) {
+        if (Math.abs(h - st) < 0.05) {
+          duplicate = true;
+          break;
+        }
+      }
+      if (!duplicate) heights.push(st);
+    }
+    if (heights.length === 0) {
+      columns[c] = { heights: EMPTY_HEIGHTS };
+      continue;
     }
     heights.sort((a, b) => a - b);
-    return { heights: heights.slice(0, MAX_LAYERS) };
-  });
-  return { cell, nx, nz, minX, minZ, columns, geometry };
+    const kept = heights.slice(0, MAX_LAYERS);
+    columns[c] = { heights: kept };
+    layerCount[c] = kept.length;
+    for (let l = 0; l < kept.length; l++) layerHeights[c * MAX_LAYERS + l] = kept[l] ?? 0;
+  }
+  return { cell, nx, nz, minX, minZ, columns, geometry, layerCount, layerHeights };
 }
 
 /** Nearest nav cell to `p` within 1 m horizontally whose height lies in [p.y - below, p.y + above]. */
@@ -268,53 +346,99 @@ export function locateNavCell(grid: NavGrid, p: Vec3, above: number, below: numb
       const iz = cz + dz;
       if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) continue;
       const heights = grid.columns[ix * nz + iz]?.heights ?? [];
-      heights.forEach((h, layer) => {
-        if (h > p[1] + above || h < p[1] - below) return;
+      for (let layer = 0; layer < heights.length; layer++) {
+        const h = heights[layer] ?? 0;
+        if (h > p[1] + above || h < p[1] - below) continue;
         const score = Math.hypot(dx * cell, dz * cell) + Math.abs(p[1] - h) * 0.1;
         if (score < bestScore) {
           bestScore = score;
           best = encodeCell(grid, ix, iz, layer);
         }
-      });
+      }
     }
   }
   return best;
 }
 
-/** Calls `visit(to, cost)` for every walk / step / drop / gap-jump move out of nav cell `from`. */
-export function forEachNavMove(grid: NavGrid, from: number, visit: (to: number, cost: number) => void): void {
-  const { cell, nx, nz, columns, geometry } = grid;
+const JUMP_EPS: Vec3 = [1e-4, 1e-4, 1e-4];
+
+/** Scratch state for the jump-clearance test (one per traversal, so traversals stay reentrant). */
+interface JumpProbe {
+  broadphase: Broadphase;
+  candidates: number[];
+  lo: Vec3;
+  hi: Vec3;
+  a: Vec3;
+  delta: Vec3;
+}
+
+function jumpProbe(grid: NavGrid): JumpProbe {
+  return { broadphase: broadphaseOf(grid.geometry), candidates: [], lo: [0, 0, 0], hi: [0, 0, 0], a: [0, 0, 0], delta: [0, 0, 0] };
+}
+
+/** A jump is blocked when a solid crosses the torso-height line between take-off and landing. */
+function jumpBlocked(grid: NavGrid, probe: JumpProbe, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  const { a, delta, lo, hi } = probe;
+  a[0] = ax;
+  a[1] = ay;
+  a[2] = az;
+  delta[0] = bx - ax;
+  delta[1] = by - ay;
+  delta[2] = bz - az;
+  lo[0] = Math.min(ax, bx);
+  lo[1] = Math.min(ay, by);
+  lo[2] = Math.min(az, bz);
+  hi[0] = Math.max(ax, bx);
+  hi[1] = Math.max(ay, by);
+  hi[2] = Math.max(az, bz);
+  const candidates = probe.broadphase.query(lo, hi, probe.candidates);
+  for (const index of candidates) {
+    const g = grid.geometry[index];
+    if (g === undefined) continue;
+    const boxT = segmentAabb(a, delta, add(g.min, JUMP_EPS), sub(g.max, JUMP_EPS));
+    if (boxT === null) continue;
+    const mesh = meshProxyOf(g);
+    const t = mesh === null ? (g.node.kind === "terrain" ? terrainSegmentHit(g, a, delta) : boxT) : segmentMesh(a, delta, mesh);
+    if (t !== null && t < 1) return true;
+  }
+  return false;
+}
+
+/**
+ * Every walk / step / drop / gap-jump move out of nav cell `from`, written into `outTo` / `outCost`
+ * (each at least MAX_NAV_MOVES long) in the canonical move order; returns the move count.
+ */
+function navMoves(grid: NavGrid, probe: JumpProbe, from: number, outTo: Int32Array, outCost: Float64Array): number {
+  const { cell, nx, nz, layerCount, layerHeights } = grid;
   const maxJumpCells = Math.floor(NAV_JUMP_M / cell + 1e-9);
-  const cp = navCellPoint(grid, from);
-  const [ix, iz] = decodeCell(grid, from);
-  const h = cp[1];
-  // A jump is blocked when a solid crosses the torso-height line between take-off and landing.
-  const jumpBlocked = (a: Vec3, b: Vec3): boolean => {
-    const delta: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    for (const g of geometry) {
-      const boxT = segmentAabb(a, delta, add(g.min, [1e-4, 1e-4, 1e-4]), add(g.max, [-1e-4, -1e-4, -1e-4]));
-      if (boxT === null) continue;
-      const mesh = meshProxyOf(g);
-      const t = mesh === null ? (g.node.kind === "terrain" ? terrainSegmentHit(g, a, delta) : boxT) : segmentMesh(a, delta, mesh);
-      if (t !== null && t < 1) return true;
-    }
-    return false;
-  };
-  for (const [dx, dz] of DIRS) {
+  const layer0 = from % MAX_LAYERS;
+  const col = (from - layer0) / MAX_LAYERS;
+  const ix = Math.floor(col / nz);
+  const iz = col - ix * nz;
+  const h = layerHeights[from] ?? 0;
+  const cx = grid.minX + (ix + 0.5) * cell;
+  const cz = grid.minZ + (iz + 0.5) * cell;
+  let count = 0;
+  for (let d = 0; d < 8; d++) {
+    const dx = DIRS_X[d] ?? 0;
+    const dz = DIRS_Z[d] ?? 0;
     const stepLen = Math.hypot(dx, dz) * cell;
     // Walk / step-up / drop-down to the adjacent column.
     const ax = ix + dx;
     const az = iz + dz;
     let adjacentSupport = false;
     if (ax >= 0 && az >= 0 && ax < nx && az < nz) {
-      const heights = columns[ax * nz + az]?.heights ?? [];
-      heights.forEach((h2, layer) => {
-        const rise = h2 - h;
+      const c2 = ax * nz + az;
+      const layers = layerCount[c2] ?? 0;
+      for (let layer = 0; layer < layers; layer++) {
+        const rise = (layerHeights[c2 * MAX_LAYERS + layer] ?? 0) - h;
         if (rise <= NAV_STEP_M && -rise <= NAV_MAX_DROP_M) {
           if (Math.abs(rise) <= NAV_STEP_M) adjacentSupport = true;
-          visit(encodeCell(grid, ax, az, layer), stepLen + Math.abs(rise));
+          outTo[count] = c2 * MAX_LAYERS + layer;
+          outCost[count] = stepLen + Math.abs(rise);
+          count++;
         }
-      });
+      }
     }
     if (adjacentSupport) continue;
     // Gap jump: horizontal gaps up to 2.0 m with landing at most 0.5 m higher.
@@ -323,39 +447,107 @@ export function forEachNavMove(grid: NavGrid, from: number, visit: (to: number, 
       const jz = iz + dz * k;
       if (jx < 0 || jz < 0 || jx >= nx || jz >= nz) break;
       if (Math.hypot(dx * k, dz * k) * cell > NAV_JUMP_M + 1e-9) break;
-      const between = columns[(ix + dx * (k - 1)) * nz + (iz + dz * (k - 1))]?.heights ?? [];
-      if (between.some((hb) => hb > h + NAV_STEP_M && hb < h + NAV_CLEARANCE_M)) break;
-      const heights = columns[jx * nz + jz]?.heights ?? [];
-      let landed = false;
-      heights.forEach((h2, layer) => {
-        const rise = h2 - h;
-        if (
-          Math.abs(rise) <= NAV_STEP_M &&
-          !jumpBlocked([cp[0], h + JUMP_TORSO_M, cp[2]], [cellCenterX(grid, jx), Math.max(h, h2) + JUMP_TORSO_M, cellCenterZ(grid, jz)])
-        ) {
-          landed = true;
-          visit(encodeCell(grid, jx, jz, layer), Math.hypot(dx * k, dz * k) * cell * 1.5 + Math.abs(rise));
+      const cb = (ix + dx * (k - 1)) * nz + (iz + dz * (k - 1));
+      const betweenLayers = layerCount[cb] ?? 0;
+      let ceiling = false;
+      for (let layer = 0; layer < betweenLayers; layer++) {
+        const hb = layerHeights[cb * MAX_LAYERS + layer] ?? 0;
+        if (hb > h + NAV_STEP_M && hb < h + NAV_CLEARANCE_M) {
+          ceiling = true;
+          break;
         }
-      });
+      }
+      if (ceiling) break;
+      const cj = jx * nz + jz;
+      const layers = layerCount[cj] ?? 0;
+      let landed = false;
+      for (let layer = 0; layer < layers; layer++) {
+        const h2 = layerHeights[cj * MAX_LAYERS + layer] ?? 0;
+        const rise = h2 - h;
+        if (Math.abs(rise) > NAV_STEP_M) continue;
+        const top = Math.max(h, h2) + JUMP_TORSO_M;
+        if (jumpBlocked(grid, probe, cx, h + JUMP_TORSO_M, cz, grid.minX + (jx + 0.5) * cell, top, grid.minZ + (jz + 0.5) * cell)) continue;
+        landed = true;
+        outTo[count] = cj * MAX_LAYERS + layer;
+        outCost[count] = Math.hypot(dx * k, dz * k) * cell * 1.5 + Math.abs(rise);
+        count++;
+      }
       if (landed) break;
     }
   }
+  return count;
+}
+
+/** Calls `visit(to, cost)` for every walk / step / drop / gap-jump move out of nav cell `from`. */
+export function forEachNavMove(grid: NavGrid, from: number, visit: (to: number, cost: number) => void): void {
+  const to = new Int32Array(MAX_NAV_MOVES);
+  const cost = new Float64Array(MAX_NAV_MOVES);
+  const count = navMoves(grid, jumpProbe(grid), from, to, cost);
+  for (let m = 0; m < count; m++) visit(to[m] ?? 0, cost[m] ?? 0);
+}
+
+/** Read-only set of nav cell ids, iterated in flood (visit) order. `Set<number>` satisfies it. */
+export interface NavCellSet {
+  readonly size: number;
+  has(id: number): boolean;
+  [Symbol.iterator](): Iterator<number>;
+}
+
+/** Flood-fill result: a visited bitmap plus the visit order (typed arrays, no per-cell allocation). */
+export class NavReach implements NavCellSet {
+  constructor(
+    /** 1 for every reached cell id. */
+    readonly visited: Uint8Array,
+    /** Reached cell ids in visit order (`size` entries are used). */
+    readonly order: Int32Array,
+    readonly size: number,
+  ) {}
+
+  static empty(): NavReach {
+    return new NavReach(new Uint8Array(0), new Int32Array(0), 0);
+  }
+
+  has(id: number): boolean {
+    return id >= 0 && id < this.visited.length && this.visited[id] === 1;
+  }
+
+  *[Symbol.iterator](): Iterator<number> {
+    for (let i = 0; i < this.size; i++) yield this.order[i] ?? 0;
+  }
+}
+
+/** Every nav cell reachable from `start` (BFS over the same moves the A* uses), as typed arrays. */
+export function floodNavCells(grid: NavGrid, start: number): NavReach {
+  const capacity = navCellCapacity(grid);
+  const visited = new Uint8Array(capacity);
+  if (start < 0 || start >= capacity) return NavReach.empty();
+  let queue = new Int32Array(Math.min(capacity, 1 << 16));
+  const to = new Int32Array(MAX_NAV_MOVES);
+  const cost = new Float64Array(MAX_NAV_MOVES);
+  const probe = jumpProbe(grid);
+  visited[start] = 1;
+  queue[0] = start;
+  let tail = 1;
+  for (let head = 0; head < tail; head++) {
+    const count = navMoves(grid, probe, queue[head] ?? 0, to, cost);
+    for (let m = 0; m < count; m++) {
+      const next = to[m] ?? 0;
+      if (visited[next] === 1) continue;
+      visited[next] = 1;
+      if (tail === queue.length) {
+        const grown = new Int32Array(Math.min(capacity, queue.length * 2));
+        grown.set(queue);
+        queue = grown;
+      }
+      queue[tail++] = next;
+    }
+  }
+  return new NavReach(visited, queue, tail);
 }
 
 /** Every nav cell reachable from `start` (flood fill over the same moves the A* uses), in visit order. */
 export function navReachableCells(grid: NavGrid, start: number): Set<number> {
-  const seen = new Set<number>([start]);
-  const queue: number[] = [start];
-  for (let i = 0; i < queue.length; i++) {
-    const current = queue[i];
-    if (current === undefined) break;
-    forEachNavMove(grid, current, (to) => {
-      if (seen.has(to)) return;
-      seen.add(to);
-      queue.push(to);
-    });
-  }
-  return seen;
+  return new Set<number>(floodNavCells(grid, start));
 }
 
 /** Locates the spawn cell with the same tolerances as the E04 pass. */
@@ -392,30 +584,25 @@ export function navigateOnGrid(grid: NavGrid, spawn: SpawnNode, goal: GoalNode):
     return Math.hypot(p[0] - goal.position[0], p[2] - goal.position[2]);
   };
 
-  const gScore = new Map<number, number>();
-  const cameFrom = new Map<number, number>();
-  const closed = new Set<number>();
+  const capacity = navCellCapacity(grid);
+  const gScore = new Float64Array(capacity).fill(Infinity);
+  const cameFrom = new Int32Array(capacity).fill(-1);
+  const closed = new Uint8Array(capacity);
   const open = new MinHeap();
-  gScore.set(start, 0);
+  const moveTo = new Int32Array(MAX_NAV_MOVES);
+  const moveCost = new Float64Array(MAX_NAV_MOVES);
+  const probe = jumpProbe(grid);
+  gScore[start] = 0;
   open.push(start, heuristic(start));
   let found: number | null = null;
   let closest = start;
   let closestDist = Infinity;
-  const relax = (from: number, to: number, cost: number): void => {
-    if (closed.has(to)) return;
-    const tentative = (gScore.get(from) ?? Infinity) + cost;
-    if (tentative < (gScore.get(to) ?? Infinity)) {
-      gScore.set(to, tentative);
-      cameFrom.set(to, from);
-      open.push(to, tentative + heuristic(to));
-    }
-  };
 
   while (open.size > 0) {
     const current = open.pop();
     if (current === undefined) break;
-    if (closed.has(current)) continue;
-    closed.add(current);
+    if (closed[current] === 1) continue;
+    closed[current] = 1;
     const cp = pointOf(current);
     const gd = Math.hypot(cp[0] - goal.position[0], cp[1] - goal.position[1], cp[2] - goal.position[2]);
     if (gd < closestDist) {
@@ -426,7 +613,18 @@ export function navigateOnGrid(grid: NavGrid, spawn: SpawnNode, goal: GoalNode):
       found = current;
       break;
     }
-    forEachNavMove(grid, current, (to, cost) => relax(current, to, cost));
+    const base = gScore[current] ?? Infinity;
+    const count = navMoves(grid, probe, current, moveTo, moveCost);
+    for (let m = 0; m < count; m++) {
+      const to = moveTo[m] ?? 0;
+      if (closed[to] === 1) continue;
+      const tentative = base + (moveCost[m] ?? 0);
+      if (tentative < (gScore[to] ?? Infinity)) {
+        gScore[to] = tentative;
+        cameFrom[to] = current;
+        open.push(to, tentative + heuristic(to));
+      }
+    }
   }
 
   const closestPoint = pointOf(closest);
@@ -435,10 +633,10 @@ export function navigateOnGrid(grid: NavGrid, spawn: SpawnNode, goal: GoalNode):
   }
 
   const raw: Vec3[] = [];
-  let cursor: number | undefined = found;
-  while (cursor !== undefined) {
+  let cursor = found;
+  while (cursor >= 0) {
     raw.push(pointOf(cursor));
-    cursor = cameFrom.get(cursor);
+    cursor = cameFrom[cursor] ?? -1;
   }
   raw.reverse();
   // Smooth: drop interior points that continue the same heading on the same slope.

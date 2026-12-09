@@ -1,0 +1,278 @@
+{
+  "baseline": {
+    "scale": 10,
+    "seed": 1,
+    "generatedAt": "2026-12-08T05:22:42.086Z",
+    "node": "v22.23.5",
+    "level": {
+      "worldMeters": 400,
+      "authoredNodes": 928,
+      "instances": 586,
+      "resolvedSolids": 2007,
+      "physicsBodies": 2007,
+      "dynamicBodies": 96,
+      "kinematicBodies": 12,
+      "entities": 307,
+      "enemies": 91,
+      "pickups": 185,
+      "doors": 12,
+      "terrainResolution": 128
+    },
+    "generateMs": 41.593,
+    "parseResolveMs": 91.967,
+    "meshBakeMs": 260.368,
+    "meshBakeBytes": 4326072,
+    "meshCount": 2007,
+    "lint": {
+      "valid": true,
+      "diagnostics": 0,
+      "fullMs": 2040.43,
+      "wallMs": 2041.501,
+      "passMs": {
+        "resolve": 34.755,
+        "E01 overlap": 107.557,
+        "E02+E05 physics": 329.222,
+        "E03 camera": 12.343,
+        "E04 navmesh": 115.579,
+        "E06 gameplay": 1440.974
+      },
+      "navCells": 230400
+    },
+    "autofix": {
+      "ms": 4934.517,
+      "initialDiagnostics": 10,
+      "applied": 10,
+      "passes": 2,
+      "finalValid": true
+    },
+    "sim": {
+      "buildWorldMs": 119.489,
+      "staticTriangles": 75008,
+      "ticks": 1200,
+      "meanMsPerTick": 0.803,
+      "p95MsPerTick": 1.694,
+      "maxMsPerTick": 11.952
+    },
+    "simPreset7": {
+      "buildWorldMs": 103.899,
+      "staticTriangles": 6456,
+      "ticks": 1200,
+      "meanMsPerTick": 0.067,
+      "p95MsPerTick": 0.073,
+      "maxMsPerTick": 4.706
+    },
+    "htmlExport": {
+      "ms": 506.208,
+      "bytes": 17153098,
+      "megabytes": 16.36
+    },
+    "headlessExport": {
+      "preset7": {
+        "loadMs": 265.07,
+        "firstTickMs": 200.176,
+        "fps": 3.87,
+        "ticksPerSecond": 57.2,
+        "realTimeRatio": 0.953,
+        "drawCalls": 24,
+        "triangles": 13874,
+        "meshes": 31
+      },
+      "bigLevel": {
+        "loadMs": 532.763,
+        "firstTickMs": 1556.285,
+        "fps": 2.24,
+        "ticksPerSecond": 54.2,
+        "realTimeRatio": 0.904,
+        "drawCalls": 2533,
+        "triangles": 252708,
+        "meshes": 2007
+      },
+      "consoleErrors": []
+    },
+    "headlessStudio": {
+      "preset7": {
+        "edit": {
+          "loadMs": 9158.217,
+          "lintStatus": "VALID",
+          "fps": 5.59,
+          "worstMainThreadGapMs": 57.7,
+          "drawCalls": 83,
+          "triangles": 28296,
+          "meshes": 31,
+          "objects": 31,
+          "clickToFrameMs": 349.254
+        },
+        "play": {
+          "firstTickMs": 351.507,
+          "fps": 6.37,
+          "ticksPerSecond": 53.3,
+          "realTimeRatio": 0.889,
+          "drawCalls": 24,
+          "triangles": 13874,
+          "meshes": 31
+        }
+      },
+      "preset8": {
+        "edit": {
+          "loadMs": 6622.483,
+          "lintStatus": "VALID",
+          "fps": 4.39,
+          "worstMainThreadGapMs": 199.3,
+          "drawCalls": 1497,
+          "triangles": 163500,
+          "meshes": 1903,
+          "objects": 1903,
+          "clickToFrameMs": 554.351
+        },
+        "play": {
+          "firstTickMs": 355.468,
+          "fps": 3.87,
+          "ticksPerSecond": 59.6,
+          "realTimeRatio": 0.994,
+          "drawCalls": 1846,
+          "triangles": 187692,
+          "meshes": 1903
+        }
+      },
+      "consoleErrors": []
+    }
+  },
+  "after": {
+    "scale": 10,
+    "seed": 1,
+    "generatedAt": "2026-12-09T09:31:52.104Z",
+    "node": "v22.23.5",
+    "level": {
+      "worldMeters": 400,
+      "authoredNodes": 928,
+      "instances": 586,
+      "resolvedSolids": 2007,
+      "physicsBodies": 2007,
+      "dynamicBodies": 96,
+      "kinematicBodies": 12,
+      "entities": 307,
+      "enemies": 91,
+      "pickups": 185,
+      "doors": 12,
+      "terrainResolution": 128
+    },
+    "generateMs": 88.175,
+    "parseResolveMs": 129.349,
+    "meshBakeMs": 134.346,
+    "meshBakeBytes": 242640,
+    "meshCount": 2007,
+    "lint": {
+      "valid": true,
+      "diagnostics": 0,
+      "fullMs": 1131.552,
+      "wallMs": 1132.415,
+      "passMs": {
+        "resolve": 61.689,
+        "E01 overlap": 35.425,
+        "E02+E05 physics": 354.233,
+        "E03 camera": 13.167,
+        "E04 navmesh": 150.539,
+        "E06 gameplay": 516.499
+      },
+      "navCells": 230400
+    },
+    "autofix": {
+      "ms": 2470.214,
+      "initialDiagnostics": 10,
+      "applied": 10,
+      "passes": 2,
+      "finalValid": true
+    },
+    "sim": {
+      "buildWorldMs": 77.243,
+      "staticTriangles": 75008,
+      "ticks": 1200,
+      "meanMsPerTick": 0.782,
+      "p95MsPerTick": 1.332,
+      "maxMsPerTick": 5.968
+    },
+    "simPreset7": {
+      "buildWorldMs": 100.831,
+      "staticTriangles": 6456,
+      "ticks": 1200,
+      "meanMsPerTick": 0.055,
+      "p95MsPerTick": 0.058,
+      "maxMsPerTick": 6.667
+    },
+    "htmlExport": {
+      "ms": 168.462,
+      "bytes": 2243229,
+      "megabytes": 2.14
+    },
+    "headlessExport": {
+      "preset7": {
+        "loadMs": 270.342,
+        "firstTickMs": 175.839,
+        "fps": 3.75,
+        "ticksPerSecond": 51.8,
+        "realTimeRatio": 0.864,
+        "drawCalls": 18,
+        "triangles": 13886,
+        "meshes": 31
+      },
+      "bigLevel": {
+        "loadMs": 372.353,
+        "firstTickMs": 37.742,
+        "fps": 4.62,
+        "ticksPerSecond": 61.4,
+        "realTimeRatio": 1.024,
+        "drawCalls": 99,
+        "triangles": 77680,
+        "meshes": 2007
+      },
+      "consoleErrors": []
+    },
+    "headlessStudio": {
+      "preset7": {
+        "edit": {
+          "loadMs": 9175.475,
+          "lintStatus": "VALID",
+          "fps": 4.79,
+          "worstMainThreadGapMs": 55.9,
+          "drawCalls": 69,
+          "triangles": 31656,
+          "meshes": 31,
+          "objects": 21,
+          "clickToFrameMs": 402.392
+        },
+        "play": {
+          "firstTickMs": 399.731,
+          "fps": 6.12,
+          "ticksPerSecond": 53,
+          "realTimeRatio": 0.883,
+          "drawCalls": 18,
+          "triangles": 13886,
+          "meshes": 31
+        }
+      },
+      "preset8": {
+        "edit": {
+          "loadMs": 6143.981,
+          "lintStatus": "VALID",
+          "fps": 3.99,
+          "worstMainThreadGapMs": 59.7,
+          "drawCalls": 479,
+          "triangles": 192688,
+          "meshes": 1903,
+          "objects": 465,
+          "clickToFrameMs": 587.093
+        },
+        "play": {
+          "firstTickMs": 490.253,
+          "fps": 6.99,
+          "ticksPerSecond": 61.8,
+          "realTimeRatio": 1.03,
+          "drawCalls": 105,
+          "triangles": 86292,
+          "meshes": 1903
+        }
+      },
+      "consoleErrors": []
+    }
+  }
+}

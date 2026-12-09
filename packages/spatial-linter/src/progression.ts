@@ -11,8 +11,8 @@ import type {
   SpawnNode,
   Vec3,
 } from "@hyperstage/core";
-import { buildNavGrid, locateSpawnCell, navCellId, navCellPoint, navReachableCells } from "./pass-navmesh.js";
-import type { NavGrid } from "./pass-navmesh.js";
+import { NavReach, buildNavGrid, floodNavCells, locateSpawnCell, navCellId, navCellPoint } from "./pass-navmesh.js";
+import type { NavCellSet, NavGrid } from "./pass-navmesh.js";
 
 /** A key pickup counts as collectable when it floats at most this high above a reachable walkable cell. */
 export const KEY_REACH_ABOVE_M = 2.2;
@@ -40,10 +40,10 @@ export interface Progression {
   spawn: SpawnNode | null;
   /** Nav state with doors closed (before any key is collected). */
   initialGrid: NavGrid;
-  initialReach: Set<number>;
+  initialReach: NavReach;
   /** Nav state with every door the reachable keys unlock opened. */
   grid: NavGrid;
-  reach: Set<number>;
+  reach: NavReach;
   geometry: ResolvedGeometry[];
   openedDoors: string[];
   keys: KeyStatus[];
@@ -77,7 +77,7 @@ function keyValue(pickup: PickupEntity): number {
 }
 
 /** True when some reachable cell lies within `horizontal` of `p` and `p` is in [h - below, h + above] of it. */
-export function reachableNear(grid: NavGrid, reach: Set<number>, p: Vec3, horizontal: number, above: number, below: number): boolean {
+export function reachableNear(grid: NavGrid, reach: NavCellSet, p: Vec3, horizontal: number, above: number, below: number): boolean {
   const { cell, nx, nz } = grid;
   const span = Math.ceil(horizontal / cell) + 1;
   const cx = Math.floor((p[0] - grid.minX) / cell);
@@ -105,23 +105,59 @@ export const NEAREST_CANDIDATE_LIMIT = 4096;
  * The reachable cell closest to `p` (horizontal distance + half the height difference) that
  * `accept` admits; ties keep the earlier cell in flood order, so the result is deterministic.
  */
-export function nearestReachablePoint(grid: NavGrid, reach: Set<number>, p: Vec3, accept: (q: Vec3) => boolean = () => true): Vec3 | null {
-  const scored: { q: Vec3; score: number; order: number }[] = [];
-  let order = 0;
+export function nearestReachablePoint(grid: NavGrid, reach: NavCellSet, p: Vec3, accept: (q: Vec3) => boolean = () => true): Vec3 | null {
+  const ids: number[] = [];
+  const scoreList: number[] = [];
   for (const id of reach) {
     const q = navCellPoint(grid, id);
-    scored.push({ q, score: Math.hypot(q[0] - p[0], q[2] - p[2]) + Math.abs(q[1] - p[1]) * 0.5, order: order++ });
+    ids.push(id);
+    scoreList.push(Math.hypot(q[0] - p[0], q[2] - p[2]) + Math.abs(q[1] - p[1]) * 0.5);
   }
-  scored.sort((a, b) => a.score - b.score || a.order - b.order);
-  const limit = Math.min(scored.length, NEAREST_CANDIDATE_LIMIT);
-  for (let i = 0; i < limit; i++) {
-    const candidate = scored[i];
-    if (candidate !== undefined && accept(candidate.q)) return candidate.q;
+  const n = ids.length;
+  if (n === 0) return null;
+  const scores = Float64Array.from(scoreList);
+  // Only the NEAREST_CANDIDATE_LIMIT best cells are ever tested: find the score of the limit-th
+  // best (O(n) selection), keep every cell at or under it, and sort just those by (score, order).
+  const limit = Math.min(n, NEAREST_CANDIDATE_LIMIT);
+  const threshold = limit === n ? Infinity : kthSmallest(scores.slice(), limit - 1);
+  const keep: number[] = [];
+  for (let i = 0; i < n; i++) if ((scores[i] ?? Infinity) <= threshold) keep.push(i);
+  keep.sort((a, b) => (scores[a] ?? 0) - (scores[b] ?? 0) || a - b);
+  const tested = Math.min(keep.length, limit);
+  for (let k = 0; k < tested; k++) {
+    const q = navCellPoint(grid, ids[keep[k] ?? 0] ?? 0);
+    if (accept(q)) return q;
   }
   return null;
 }
 
-function keyReachable(grid: NavGrid, reach: Set<number>, key: KeyStatus): boolean {
+/** The k-th smallest value (0-based) of `values` (reorders it in place; Hoare quickselect). */
+function kthSmallest(values: Float64Array, k: number): number {
+  let lo = 0;
+  let hi = values.length - 1;
+  while (lo < hi) {
+    const pivot = values[(lo + hi) >> 1] ?? 0;
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while ((values[i] ?? 0) < pivot) i++;
+      while ((values[j] ?? 0) > pivot) j--;
+      if (i <= j) {
+        const t = values[i] ?? 0;
+        values[i] = values[j] ?? 0;
+        values[j] = t;
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) hi = j;
+    else if (k >= i) lo = i;
+    else return values[k] ?? 0;
+  }
+  return values[k] ?? 0;
+}
+
+function keyReachable(grid: NavGrid, reach: NavCellSet, key: KeyStatus): boolean {
   if (key.droppedBy !== null) {
     return reachableNear(grid, reach, key.droppedBy.position, ENEMY_ENGAGE_M, ENEMY_ENGAGE_HEIGHT_M, ENEMY_ENGAGE_HEIGHT_M);
   }
@@ -182,10 +218,10 @@ export function analyzeProgression(resolved: ResolvedScene): Progression {
   };
   applyDoors();
 
-  const flood = (grid: NavGrid): Set<number> => {
-    if (spawn === null) return new Set<number>();
+  const flood = (grid: NavGrid): NavReach => {
+    if (spawn === null) return NavReach.empty();
     const start = locateSpawnCell(grid, spawn.position);
-    return start === null ? new Set<number>() : navReachableCells(grid, start);
+    return start === null ? NavReach.empty() : floodNavCells(grid, start);
   };
   let grid = buildNavGrid(geometry, points);
   let reach = flood(grid);

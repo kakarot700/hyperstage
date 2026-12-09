@@ -12,10 +12,11 @@ function preset(index: number): SceneAST {
 }
 
 describe("preset tabs", () => {
-  it("has seven tabs, the seventh is Chrono Citadel", () => {
+  it("has eight tabs, the seventh is Chrono Citadel and the eighth Sky Archipelago", () => {
     const tabs = presetTabs();
-    expect(tabs.map((t) => t.index)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(tabs.map((t) => t.testId)).toEqual(["preset-1", "preset-2", "preset-3", "preset-4", "preset-5", "preset-6", "preset-7"]);
+    expect(tabs.map((t) => t.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(tabs.map((t) => t.testId)).toEqual(["preset-1", "preset-2", "preset-3", "preset-4", "preset-5", "preset-6", "preset-7", "preset-8"]);
+    expect(tabs[7]?.preset.id).toBe("sky-archipelago");
     const seventh = tabs[6];
     expect(seventh?.label).toBe("Chrono Citadel");
     expect(seventh?.preset.id).toBe("chrono-citadel");
@@ -28,10 +29,11 @@ describe("preset tabs", () => {
     expect(presetTabs().slice(0, 6).map((t) => t.label)).toEqual(PRESETS.slice(0, 6).map((p) => presetTabLabel(p.title)));
   });
 
-  it("maps digit keys 1..7 to preset positions", () => {
+  it("maps digit keys 1..8 to preset positions", () => {
     expect(presetPositionForKey("1")).toBe(0);
     expect(presetPositionForKey("7")).toBe(6);
-    expect(presetPositionForKey("8")).toBeNull();
+    expect(presetPositionForKey("8")).toBe(7);
+    expect(presetPositionForKey("9")).toBeNull();
     expect(presetPositionForKey("0")).toBeNull();
     expect(presetPositionForKey("x")).toBeNull();
     expect(presetPositionForKey("9", 9)).toBe(8);
@@ -45,7 +47,8 @@ describe("play mode selection", () => {
     expect(playModeOf(preset(3))).toBe("walk");
     expect(playModeOf(preset(6))).toBe("none");
     const kinds = PRESETS.map((p) => playModeOf(p.scene));
-    expect(kinds.filter((k) => k === "game")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "game")).toHaveLength(2);
+    expect(playModeOf(preset(8))).toBe("game");
   });
 
   it("opens third-person by default and honours an authored camera mode", () => {

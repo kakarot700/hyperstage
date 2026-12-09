@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PRESETS, buildGameWorld, createGameSimulation, getPreset, isGameScene } from "@hyperstage/core";
-import type { GameEvent, GameInput, GameSimulation, GameState, GameWorldData } from "@hyperstage/core";
+import type { GameEvent, GameInput, GameSimulation, GameState, GameWorldData, MeshKernel, PackedGameWorld } from "@hyperstage/core";
 import { GAME_EXPORT_MARKERS, exportSceneHtml, gameRuntimeModuleSource } from "../src/html-exporter.js";
 import { loadThreeSources } from "../src/three-sources.js";
 import { gameViewHelpers } from "../src/game/helpers.js";
@@ -11,6 +11,8 @@ const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor a
 
 interface RuntimeModule {
   createGameSimulation: (world: GameWorldData, options?: { seed?: number }) => GameSimulation;
+  meshKernel: () => MeshKernel;
+  unpackGameWorld: (packed: PackedGameWorld, binary: Uint8Array, kernel: MeshKernel) => GameWorldData;
   gameViewHelpers: () => GameViewHelpers;
   mountGameView: (...args: unknown[]) => unknown;
 }
@@ -31,6 +33,13 @@ const moduleScript = (html: string): string => {
   if (match === null || match[1] === undefined) throw new Error("no module script");
   return match[1];
 };
+
+/** The exported world, unpacked with the runtime module inlined in the HTML. */
+function unpackFromHtml(mod: RuntimeModule, html: string): GameWorldData {
+  const packed = (JSON.parse(scriptText(html, "hs-data")) as { world: PackedGameWorld }).world;
+  const binary = new Uint8Array(Buffer.from(scriptText(html, "hs-world-bin"), "base64"));
+  return mod.unpackGameWorld(packed, binary, mod.meshKernel());
+}
 
 async function importRuntime(source: string): Promise<RuntimeModule> {
   const url = `data:text/javascript;base64,${Buffer.from(source, "utf8").toString("base64")}`;
@@ -57,15 +66,15 @@ describe("Preset 7 game export HTML", () => {
   it("has the game mode meta and the runtime, audio, mesh and three blocks", () => {
     expect(gameHtml.startsWith("<!doctype html>")).toBe(true);
     expect(gameHtml).toContain(GAME_EXPORT_MARKERS.mode);
-    for (const id of [GAME_EXPORT_MARKERS.runtime, GAME_EXPORT_MARKERS.audio, "hs-mesh-bin", "hs-three-core", "hs-three-module", "hs-data"]) {
+    for (const id of [GAME_EXPORT_MARKERS.runtime, GAME_EXPORT_MARKERS.audio, "hs-mesh-bin", "hs-world-bin", "hs-three-core", "hs-three-module", "hs-data"]) {
       expect(gameHtml).toContain(`id="${id}"`);
     }
     expect(gameHtml).toContain("<title>Chrono</title>");
     expect(gameHtml).toContain("Built with HyperStage");
     expect(gameHtml).not.toMatch(/<script[^>]+src=/);
     expect(gameHtml).not.toContain('id="hs-orbit"');
-    const data = JSON.parse(scriptText(gameHtml, "hs-data")) as { world: GameWorldData; meshes: unknown[]; lights: unknown[] };
-    expect(data.world).toEqual(JSON.parse(JSON.stringify(buildGameWorld(preset7.scene))));
+    const data = JSON.parse(scriptText(gameHtml, "hs-data")) as { world: PackedGameWorld; meshes: unknown[]; lights: unknown[] };
+    expect(data.world.statics.length).toBeGreaterThan(20);
     expect(data.meshes.length).toBeGreaterThan(20);
     expect(data.lights.length).toBeGreaterThanOrEqual(4);
     expect(Buffer.from(scriptText(gameHtml, "hs-mesh-bin"), "base64").length).toBeGreaterThan(1000);
@@ -101,7 +110,9 @@ describe("Preset 7 game export HTML", () => {
 
   it("the inlined simulation gives the same event log and state as core", async () => {
     const mod = await importRuntime(decodeB64(scriptText(gameHtml, GAME_EXPORT_MARKERS.runtime)));
-    const world = (JSON.parse(scriptText(gameHtml, "hs-data")) as { world: GameWorldData }).world;
+    const world = unpackFromHtml(mod, gameHtml);
+    // The packed world rebuilt by the inlined kernel is exactly the core world.
+    expect(world).toEqual(buildGameWorld(preset7.scene));
     const core = runSim(createGameSimulation, buildGameWorld(preset7.scene), 480);
     const inlined = runSim(mod.createGameSimulation, world, 480);
     expect(core.log.length).toBeGreaterThan(10);
@@ -112,6 +123,24 @@ describe("Preset 7 game export HTML", () => {
     const inlinedHelpers = mod.gameViewHelpers();
     expect(inlinedHelpers.formatHud(core.state, world)).toEqual(gameViewHelpers().formatHud(core.state, world));
   });
+});
+
+describe("v3.2 big-level export", () => {
+  it("preset 8 exports under 6 MB with deduplicated geometry and an exact packed world", async () => {
+    const preset8 = getPreset(8);
+    if (preset8 === undefined) throw new Error("preset 8 missing");
+    const html = exportSceneHtml({ scene: preset8.scene, frames: [], navPath: [], three });
+    expect(Buffer.byteLength(html)).toBeLessThan(6 * 1024 * 1024);
+    const data = JSON.parse(scriptText(html, "hs-data")) as { meshes: { geometry: number }[]; geometries: unknown[]; materials: unknown[] };
+    expect(data.meshes.length).toBeGreaterThan(1500);
+    expect(data.geometries.length).toBeLessThan(data.meshes.length / 5);
+    expect(data.materials.length).toBeLessThan(32);
+    const mod = await importRuntime(decodeB64(scriptText(html, GAME_EXPORT_MARKERS.runtime)));
+    const world = unpackFromHtml(mod, html);
+    expect(world).toEqual(buildGameWorld(preset8.scene));
+    const core = runSim(createGameSimulation, buildGameWorld(preset8.scene), 240);
+    expect(runSim(mod.createGameSimulation, world, 240)).toEqual(core);
+  }, 120000);
 });
 
 describe("game view helpers", () => {

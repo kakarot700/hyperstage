@@ -1,5 +1,6 @@
 import { round6, roundVec } from "@hyperstage/core";
 import type { EnemyEntity, GoalNode, ResolvedGeometry, ResolvedScene, Vec3 } from "@hyperstage/core";
+import { broadphaseOf } from "./broadphase.js";
 import { contact, lintMeshOf, meshContact, meshProxyOf, shapeOf } from "./geometry.js";
 import type { Shape } from "./geometry.js";
 import { columnSurfaces } from "./pass-navmesh.js";
@@ -58,7 +59,9 @@ export function enemyEmbedding(geometry: readonly ResolvedGeometry[], enemy: Ene
   const c = enemy.position;
   const shape: Shape = { type: "sphere", center: c, radius: r };
   let best = { depth: 0, bodyId: null as string | null };
-  for (const g of geometry) {
+  for (const index of broadphaseOf(geometry).query(sphere.min, sphere.max)) {
+    const g = geometry[index];
+    if (g === undefined) continue;
     if (g.max[0] <= sphere.min[0] || sphere.max[0] <= g.min[0]) continue;
     if (g.max[1] <= sphere.min[1] || sphere.max[1] <= g.min[1]) continue;
     if (g.max[2] <= sphere.min[2] || sphere.max[2] <= g.min[2]) continue;
@@ -95,8 +98,11 @@ function highestTopUnder(geometry: readonly ResolvedGeometry[], enemy: EnemyEnti
   const r = radiusOf(enemy);
   const c = enemy.position;
   let top: number | null = null;
+  const candidates = broadphaseOf(geometry).query([c[0] - r, c[1], c[2] - r], [c[0] + r, c[1], c[2] + r]);
   for (const [dx, dz] of footprint(r)) {
-    for (const g of geometry) {
+    for (const index of candidates) {
+      const g = geometry[index];
+      if (g === undefined) continue;
       for (const s of columnSurfaces(g, c[0] + dx, c[2] + dz)) {
         if (s.bottom >= below) continue;
         if (top === null || s.top > top) top = s.top;
@@ -111,7 +117,9 @@ export function groundBelow(geometry: readonly ResolvedGeometry[], enemy: EnemyE
   const c = enemy.position;
   const underside = c[1] - radiusOf(enemy);
   let top: number | null = null;
-  for (const g of geometry) {
+  for (const index of broadphaseOf(geometry).query(c, c)) {
+    const g = geometry[index];
+    if (g === undefined) continue;
     for (const s of columnSurfaces(g, c[0], c[2])) {
       if (s.top > underside + ENEMY_EMBED_TOLERANCE_M) continue;
       if (top === null || s.top > top) top = s.top;

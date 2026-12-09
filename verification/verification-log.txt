@@ -1,11 +1,11 @@
-HyperStage Studio verification · 2026-12-08T04:22:01.551Z
+HyperStage Studio verification · 2026-12-09T10:04:07.926Z
 vite build …
 vite build ok
 vite preview listening on http://localhost:4173/
 preset1 initial status: 3 ERRORS
 PASS preset 1 loads with spatial errors
-shell: {"title":"HyperStage — Broken Tower -> Auto-Fixed Castle","tabs":["Media","Edit","Nodes","Physics","Deliver"],"toggles":["Scene Tree","DSL","Nodes","Inspector","Diagnostics"],"version":"v3.1.0"}
-PASS Resolve shell: project title, 5 page tabs, 5 panel toggles, v3.1.0
+shell: {"title":"HyperStage — Broken Tower -> Auto-Fixed Castle","tabs":["Media","Edit","Nodes","Physics","Deliver"],"toggles":["Scene Tree","DSL","Nodes","Inspector","Diagnostics"],"version":"v3.2.0"}
+PASS Resolve shell: project title, 5 page tabs, 5 panel toggles, v3.2.0
 PASS viewer timecode reads HH:MM:SS:FF
 physics page: {"checks":6,"e01":"err","scopes":4,"cards":3,"passBars":6}
 PASS Physics page renders E01–E06 checks, diagnostics and 4 scopes
@@ -16,10 +16,11 @@ PASS auto-fix makes preset 1 VALID
 scrub End -> 00:00:02:59
 scrub -30 -> 00:00:02:29
 PASS scrubber moves the frame label
-play 1.2s: 00:00:00:00 -> 00:00:00:12
+play 1.2s: 00:00:00:00 -> 00:00:00:06
 PASS play advances the timeline
-media page: {"clips":7,"thumbs":114,"importTile":true,"p7":"7GAMEChrono Citadel"}
-PASS Media page renders 7 preset thumbnails and a JSON import
+media page: {"clips":8,"thumbs":2018,"importTile":true,"p7":"7GAMEChrono Citadel","p8":"8GAMESky Archipelago"}
+PASS Media page renders 8 preset thumbnails and a JSON import
+PASS Media page lists preset 8 (Sky Archipelago)
 preset2 status: VALID
 PASS preset 2 (Motorized Rover & Drawbridge) lints VALID
 edit page: {"tracks":["V1","A1","M"],"clip":true,"playhead":"rgb(230, 75, 60)","sfx":5,"markers":4,"transport":true,"zoom":"38%","inspectorRows":11,"frame":"00:00:02:14"}
@@ -39,10 +40,10 @@ PASS preset 7 (Chrono Citadel) lints VALID
 PASS scene tree lists the terrain
 preset7 scene tree: 9 instances, 27 expanded children
 PASS scene tree lists prefab instances with their expanded nodes
-preset7 W: tick 30 -> 109, player z 27.73 -> 19.89
-PASS game sim ticks while playing (>= 60 ticks in 3.5 s)
+preset7 W: tick 30 -> 90 (60 ticks after 3.3 s), player z 27.73 -> 21.77
+PASS game sim ticks while playing (>= 60 ticks with W held, 20 s budget)
 PASS holding W walks the player toward the citadel
-preset7 play: {"tick":262,"status":"playing","hp":100,"events":{"pickup":1,"shoot":6},"camera":"third-person","frames":30,"drawCalls":43,"triangles":16766,"objective":"Collect energy keys 0/3"}
+preset7 play: {"tick":253,"status":"playing","hp":100,"events":{"shoot":7},"camera":"third-person","frames":31,"drawCalls":32,"triangles":16910,"objective":"Collect energy keys 0/3"}
 PASS fire (E) shoots in Play Mode
 PASS Play Mode opens in third-person
 preset7 HUD: {"objective":true,"score":true,"vitals":true,"crosshair":true,"startHidden":true}
@@ -51,12 +52,26 @@ PASS zero console errors during Play Mode
 PASS exiting Play Mode disposes the game view
 PASS edit viewport is back after Play Mode
 PASS Deliver page offers the playable-game .html for preset 7
-preset7 export: chrono-citadel.html 2321 KiB
+preset7 export: chrono-citadel.html 1549 KiB
 PASS preset 7 .html export is a playable game with the audio engine inlined
 PASS export-glb downloads a .glb file
 PASS export-stl downloads a .stl file
 render queue: 4 jobs, last chrono-citadel.stl
 PASS Deliver render queue lists 4 finished jobs (3 quick exports + Render All)
+PASS preset 8 (Sky Archipelago) lints VALID
+preset8 edit render: {"frames":179,"drawCalls":479,"triangles":192688,"meshes":1903,"objects":465,"suspended":false}
+preset8 edit canvas: {"width":1456,"height":1158,"meanLum":181.9,"stdLum":22.3,"colors":267}
+PASS preset 8 edit viewport canvas is non-blank
+PASS zero console errors loading preset 8 in the Studio
+PASS Deliver page offers the playable-game .html for preset 8
+preset8 export: sky-archipelago.html 2.06 MB
+PASS preset 8 .html export is under 6 MB with the packed world inlined
+preset8 exported game: {"tick":174,"status":"playing","drawCalls":101,"triangles":83788,"frames":9,"objective":"Collect energy keys 0/10"}
+PASS preset 8 exported game runs its sim
+preset8 game canvas: {"width":2880,"height":1800,"meanLum":131,"stdLum":41.2,"colors":883}
+PASS preset 8 exported game canvas is non-blank
+preset8 game console errors (0): []
+PASS zero console errors in the preset 8 exported game
 console errors (0): []
 page errors (0): []
 failed requests (0): []

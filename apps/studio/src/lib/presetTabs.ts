@@ -14,7 +14,7 @@ export interface PresetTab {
   preset: ScenePreset;
 }
 
-/** The Studio's preset tab bar: one tab per `PRESETS` entry (1..7). */
+/** The Studio's preset tab bar: one tab per `PRESETS` entry (1..8). */
 export function presetTabs(presets: readonly ScenePreset[] = PRESETS): PresetTab[] {
   return presets.map((preset) => ({ index: preset.index, label: presetTabLabel(preset.title), testId: `preset-${preset.index}`, preset }));
 }

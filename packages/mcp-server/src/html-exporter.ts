@@ -1,5 +1,30 @@
-import { bodyKindOf, buildGameWorld, buildSceneMeshes, createGameSimulation, isGameScene, meshTriangleCount, resolveScene } from "@hyperstage/core";
-import type { CameraNode, GeometryKind, GoalNode, LightNode, ResolvedGeometry, ResolvedScene, SceneAST, SpawnNode, Vec3 } from "@hyperstage/core";
+import {
+  PackWriter,
+  bodyKindOf,
+  buildSceneMeshes,
+  createGameSimulation,
+  isGameScene,
+  meshKernel,
+  meshTriangleCount,
+  packGameWorld,
+  rawMeshKey,
+  resolveScene,
+  shapeMeshSource,
+  unpackGameWorld,
+} from "@hyperstage/core";
+import type {
+  CameraNode,
+  GeometryKind,
+  GoalNode,
+  LightNode,
+  ResolvedGeometry,
+  ResolvedScene,
+  SceneAST,
+  SceneMesh,
+  SpawnNode,
+  TriangleMesh,
+  Vec3,
+} from "@hyperstage/core";
 import type { FrameSnapshot } from "@hyperstage/spatial-linter";
 import { gameViewHelpers } from "./game/helpers.js";
 import { mountGameView } from "./game/runtime.js";
@@ -29,20 +54,22 @@ export interface ExportSceneOptions {
 }
 
 export interface MeshBufferRange {
-  /** Byte offset into the packed mesh binary (always 4-byte aligned). */
+  /** Byte offset into the packed mesh binary (always 8-byte aligned). */
   byteOffset: number;
-  /** Element count (floats for positions/normals, uint32 for indices). */
+  /** Element count (floats for positions/normals/heights, uint16 or uint32 for indices). */
   length: number;
 }
 
-export interface ExportedMesh {
-  id: string;
-  kind: GeometryKind;
-  body: string;
-  /** Primitive dimensions (v1 field; the runtime renders `positions/normals/indices` instead). */
-  dims: number[];
-  position: Vec3;
-  quaternion: [number, number, number, number];
+/**
+ * One distinct local-frame render geometry, shared by every mesh that references it: explicit
+ * float32 positions/normals with uint16 (or, past 65,535 vertices, uint32) indices, or a terrain
+ * rebuilt in the runtime from its float64 height samples with `meshKernel().terrainRaw`.
+ */
+export type BakedGeometry =
+  | { type: "mesh"; positions: MeshBufferRange; normals: MeshBufferRange; indices: MeshBufferRange; wide: boolean; triangles: number }
+  | { type: "terrain"; resolution: number; width: number; depth: number; maxHeight: number; heights: MeshBufferRange; triangles: number };
+
+export interface BakedMaterial {
   color: string;
   metalness: number;
   roughness: number;
@@ -50,16 +77,30 @@ export interface ExportedMesh {
   emissive: string;
   emissiveIntensity: number;
   transparent: boolean;
+}
+
+export interface ExportedMesh {
+  id: string;
+  kind: GeometryKind;
+  body: string;
+  /** Primitive dimensions (v1 field; the runtime renders the referenced geometry instead). */
+  dims: number[];
+  position: Vec3;
+  quaternion: [number, number, number, number];
+  /** Index into `BakedMeshes.geometries`. */
+  geometry: number;
+  /** Index into `BakedMeshes.materials`. */
+  material: number;
   triangles: number;
-  /** Local-frame mesh ranges inside the packed binary (`hs-mesh-bin`). */
-  positions: MeshBufferRange;
-  normals: MeshBufferRange;
-  indices: MeshBufferRange;
 }
 
 export interface BakedMeshes {
   meshes: ExportedMesh[];
-  /** Concatenated little-endian Float32 positions, Float32 normals and Uint32 indices of every mesh. */
+  /** v3.2: distinct render geometries (identical prefab parts / sizes share one entry). */
+  geometries: BakedGeometry[];
+  /** v3.2: distinct resolved materials. */
+  materials: BakedMaterial[];
+  /** Packed little-endian sections (float32 positions / normals, uint16|uint32 indices, float64 terrain heights). */
   binary: Uint8Array;
   /** World-space AABB of all geometry (null for scenes without geometry). */
   bounds: { min: Vec3; max: Vec3 } | null;
@@ -105,38 +146,78 @@ function primitiveDims(g: ResolvedGeometry): number[] {
 
 /**
  * Bakes every geometry node into real triangle meshes (core mesh builder, CSG included) in the
- * node's local frame, with resolved PBR materials and the resolved world transform.
+ * node's local frame, with resolved PBR materials and the resolved world transform. v3.2: identical
+ * local meshes and materials are stored once and referenced by index; terrain ships as heights.
  */
 export function bakeMeshData(scene: SceneAST | ResolvedScene): BakedMeshes {
   const resolved = "geometry" in scene ? scene : resolveScene(scene);
   const sceneMeshes = buildSceneMeshes(resolved);
   const byId = new Map(resolved.geometry.map((g) => [g.id, g]));
-  let totalBytes = 0;
-  for (const m of sceneMeshes) totalBytes += (m.local.positions.length + m.local.normals.length + m.local.indices.length) * 4;
-  const buffer = new ArrayBuffer(totalBytes);
-  const view = new DataView(buffer);
-  let offset = 0;
-  const writeFloats = (values: Float32Array): MeshBufferRange => {
-    const range = { byteOffset: offset, length: values.length };
-    for (const v of values) {
-      view.setFloat32(offset, v, true);
-      offset += 4;
+  const writer = new PackWriter();
+  const geometries: BakedGeometry[] = [];
+  const geometryKeys = new Map<string, { index: number; local: TriangleMesh }[]>();
+  const materials: BakedMaterial[] = [];
+  const materialKeys = new Map<string, number>();
+  const geometryOf = (m: SceneMesh): number => {
+    const triangles = meshTriangleCount(m.local);
+    if (m.node.kind === "terrain") {
+      const source = shapeMeshSource(m.node);
+      if (source.type === "terrain") {
+        geometries.push({
+          type: "terrain",
+          resolution: source.resolution,
+          width: source.width,
+          depth: source.depth,
+          maxHeight: source.maxHeight,
+          heights: writer.float64(source.heights),
+          triangles,
+        });
+        return geometries.length - 1;
+      }
     }
-    return range;
+    const local = m.local;
+    const key = `${rawMeshKey(local.positions, local.indices)}:${rawMeshKey(local.normals, [])}`;
+    const bucket = geometryKeys.get(key) ?? [];
+    for (const entry of bucket) {
+      if (sameArray(entry.local.positions, local.positions) && sameArray(entry.local.normals, local.normals) && sameArray(entry.local.indices, local.indices)) {
+        return entry.index;
+      }
+    }
+    const indices = writer.indices(local.indices);
+    geometries.push({
+      type: "mesh",
+      positions: writer.float32(local.positions),
+      normals: writer.float32(local.normals),
+      indices: indices.range,
+      wide: indices.wide,
+      triangles,
+    });
+    bucket.push({ index: geometries.length - 1, local });
+    geometryKeys.set(key, bucket);
+    return geometries.length - 1;
   };
-  const writeUints = (values: Uint32Array): MeshBufferRange => {
-    const range = { byteOffset: offset, length: values.length };
-    for (const v of values) {
-      view.setUint32(offset, v, true);
-      offset += 4;
-    }
-    return range;
+  const materialOf = (m: SceneMesh): number => {
+    const r = m.material;
+    const material: BakedMaterial = {
+      color: r.color,
+      metalness: r.metalness,
+      roughness: r.roughness,
+      opacity: r.opacity,
+      emissive: r.emissive,
+      emissiveIntensity: r.emissiveIntensity,
+      transparent: r.transparent,
+    };
+    const key = JSON.stringify(material);
+    const hit = materialKeys.get(key);
+    if (hit !== undefined) return hit;
+    materials.push(material);
+    materialKeys.set(key, materials.length - 1);
+    return materials.length - 1;
   };
   let min: Vec3 | null = null;
   let max: Vec3 | null = null;
   const meshes = sceneMeshes.map((m): ExportedMesh => {
     const g = byId.get(m.id);
-    const material = m.material;
     min = min === null ? [...m.bounds.min] : [Math.min(min[0], m.bounds.min[0]), Math.min(min[1], m.bounds.min[1]), Math.min(min[2], m.bounds.min[2])];
     max = max === null ? [...m.bounds.max] : [Math.max(max[0], m.bounds.max[0]), Math.max(max[1], m.bounds.max[1]), Math.max(max[2], m.bounds.max[2])];
     return {
@@ -146,21 +227,45 @@ export function bakeMeshData(scene: SceneAST | ResolvedScene): BakedMeshes {
       dims: g === undefined ? [] : primitiveDims(g),
       position: m.center,
       quaternion: m.quaternion,
-      color: material.color,
-      metalness: material.metalness,
-      roughness: material.roughness,
-      opacity: material.opacity,
-      emissive: material.emissive,
-      emissiveIntensity: material.emissiveIntensity,
-      transparent: material.transparent,
+      geometry: geometryOf(m),
+      material: materialOf(m),
       triangles: meshTriangleCount(m.local),
-      positions: writeFloats(m.local.positions),
-      normals: writeFloats(m.local.normals),
-      indices: writeUints(m.local.indices),
     };
   });
   const bounds = min !== null && max !== null ? { min, max } : null;
-  return { meshes, binary: new Uint8Array(buffer), bounds };
+  return { meshes, geometries, materials, binary: writer.bytes(), bounds };
+}
+
+function sameArray(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+/**
+ * Browser source shared by both exported runtimes: rebuilds the baked render meshes (shared typed
+ * arrays per distinct geometry, terrain from its heights) from the decoded binary.
+ */
+const UNBAKE_SOURCE = String.raw`
+function unbakeMeshes(data, bin, kernel) {
+  const geos = data.geometries.map((g) => {
+    if (g.type === "terrain") {
+      const raw = kernel.terrainRaw(new Float64Array(bin.buffer, g.heights.byteOffset, g.heights.length), g.resolution, g.width, g.depth, g.maxHeight);
+      return { positions: Float32Array.from(raw.positions), normals: Float32Array.from(raw.normals), indices: Uint32Array.from(raw.indices) };
+    }
+    return {
+      positions: new Float32Array(bin.buffer, g.positions.byteOffset, g.positions.length),
+      normals: new Float32Array(bin.buffer, g.normals.byteOffset, g.normals.length),
+      indices: g.wide ? new Uint32Array(bin.buffer, g.indices.byteOffset, g.indices.length) : new Uint16Array(bin.buffer, g.indices.byteOffset, g.indices.length),
+    };
+  });
+  return data.meshes.map((m) => ({ ...m, ...data.materials[m.material], ...geos[m.geometry] }));
+}
+`;
+
+/** Prelude of every exported module script: the `__name` shim, the mesh kernel and the mesh unbaker. */
+function runtimePrelude(): string {
+  return `const __name = (target, _value) => target;\nconst meshKernel = (${meshKernel.toString()});\n${UNBAKE_SOURCE}`;
 }
 
 /** Bakes resolved transforms, materials and mesh ranges for every geometry node. */
@@ -178,7 +283,7 @@ function safeJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-export const HYPERSTAGE_VERSION = "3.1.0";
+export const HYPERSTAGE_VERSION = "3.2.0";
 export const HYPERSTAGE_REPO_URL = "https://github.com/kakarot700/hyperstage";
 
 const RUNTIME = String.raw`
@@ -243,11 +348,11 @@ for (const l of DATA.lights) {
 const meshBin = decodeBytes("hs-mesh-bin");
 const meshes = new Map();
 const solids = [];
-for (const m of DATA.meshes) {
+for (const m of unbakeMeshes(DATA, meshBin, meshKernel())) {
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(meshBin.buffer, m.positions.byteOffset, m.positions.length), 3));
-  geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(meshBin.buffer, m.normals.byteOffset, m.normals.length), 3));
-  geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(meshBin.buffer, m.indices.byteOffset, m.indices.length), 1));
+  geometry.setAttribute("position", new THREE.BufferAttribute(m.positions, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(m.normals, 3));
+  geometry.setIndex(new THREE.BufferAttribute(m.indices, 1));
   geometry.computeBoundingSphere();
   const material = new THREE.MeshStandardMaterial({
     color: m.color, metalness: m.metalness, roughness: m.roughness,
@@ -438,6 +543,8 @@ export function exportSceneHtml(options: ExportSceneOptions): string {
     skyColor: scene.skyColor,
     gravity: scene.gravity,
     meshes: baked.meshes,
+    geometries: baked.geometries,
+    materials: baked.materials,
     bounds: baked.bounds,
     cameras: scene.nodes.filter((n): n is CameraNode => n.kind === "camera"),
     lights: scene.nodes.filter((n): n is LightNode => n.kind === "light"),
@@ -491,7 +598,7 @@ export function exportSceneHtml(options: ExportSceneOptions): string {
 <script type="text/plain" id="hs-three-core">${toBase64(three.core)}</script>
 <script type="text/plain" id="hs-three-module">${toBase64(three.module)}</script>
 <script type="text/plain" id="hs-orbit">${toBase64(three.orbitControls)}</script>
-<script type="module">${RUNTIME}</script>
+<script type="module">${runtimePrelude()}\n${RUNTIME}</script>
 </body>
 </html>
 `;
@@ -514,6 +621,10 @@ export const GAME_EXPORT_MARKERS = {
 export function gameRuntimeModuleSource(): string {
   return [
     "const __name = (target, _value) => target;",
+    `export const meshKernel = (${meshKernel.toString()});`,
+    `export const unpackGameWorld = (${unpackGameWorld.toString()});`,
+    `${UNBAKE_SOURCE.trim()}`,
+    "export { unbakeMeshes };",
     `export const createGameSimulation = (${createGameSimulation.toString()});`,
     `export const gameViewHelpers = (${gameViewHelpers.toString()});`,
     `export const mountGameView = (${mountGameView.toString()});`,
@@ -542,20 +653,16 @@ const THREE = await import(moduleUrl);
 const game = await import(blobUrl(decode("hs-game-runtime")));
 let createSfxEngine = null;
 if (document.getElementById("hs-audio")) createSfxEngine = (await import(blobUrl(decode("hs-audio")))).createSfxEngine;
-const bin = decodeBytes("hs-mesh-bin");
-const meshes = DATA.meshes.map((m) => ({
-  ...m,
-  positions: new Float32Array(bin.buffer, m.positions.byteOffset, m.positions.length),
-  normals: new Float32Array(bin.buffer, m.normals.byteOffset, m.normals.length),
-  indices: new Uint32Array(bin.buffer, m.indices.byteOffset, m.indices.length),
-}));
+const kernel = game.meshKernel();
+const world = game.unpackGameWorld(DATA.world, decodeBytes("hs-world-bin"), kernel);
+const meshes = game.unbakeMeshes(DATA, decodeBytes("hs-mesh-bin"), kernel);
 const view = game.mountGameView({
   THREE,
   createSimulation: game.createGameSimulation,
   createSfxEngine,
   helpers: game.gameViewHelpers(),
   container: document.getElementById("hs-stage"),
-  world: DATA.world,
+  world,
   meshes,
   lights: DATA.lights,
   skyColor: DATA.skyColor,
@@ -575,7 +682,7 @@ export function exportGameHtml(options: ExportSceneOptions): string {
   const { scene, three } = options;
   const title = options.title ?? scene.name;
   const resolved = resolveScene(scene);
-  const world = buildGameWorld(resolved);
+  const pack = packGameWorld(resolved);
   const baked = bakeMeshData(resolved);
   const lights: GameViewLight[] = resolved.bakedScene.nodes
     .filter((n): n is LightNode => n.kind === "light")
@@ -584,8 +691,10 @@ export function exportGameHtml(options: ExportSceneOptions): string {
     title,
     skyColor: resolved.scene.skyColor,
     meshes: baked.meshes,
+    geometries: baked.geometries,
+    materials: baked.materials,
     bounds: baked.bounds,
-    world,
+    world: pack.world,
     lights,
   };
   const audio =
@@ -613,6 +722,7 @@ ${GAME_EXPORT_MARKERS.mode}
 <a id="hs-badge" href="${HYPERSTAGE_REPO_URL}" target="_blank" rel="noopener noreferrer">Built with HyperStage</a>
 <script type="application/json" id="hs-data">${safeJson(data)}</script>
 <script type="text/plain" id="hs-mesh-bin">${bytesToBase64(baked.binary)}</script>
+<script type="text/plain" id="hs-world-bin">${bytesToBase64(pack.binary)}</script>
 <script type="text/plain" id="hs-three-core">${toBase64(three.core)}</script>
 <script type="text/plain" id="hs-three-module">${toBase64(three.module)}</script>
 <script type="text/plain" id="${GAME_EXPORT_MARKERS.runtime}">${toBase64(gameRuntimeModuleSource())}</script>

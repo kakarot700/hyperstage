@@ -7,11 +7,11 @@
     "baselineMedianErrorMm": 75,
     "hyperstageMedianErrorMm": 0,
     "hyperstageMaxErrorMm": 0,
-    "medianCompileMs": 0.192,
-    "medianLintMs": 3.46,
+    "medianCompileMs": 0.21,
+    "medianLintMs": 3.08,
     "compileBudgetMs": 20,
     "node": "v22.23.5",
-    "generatedAt": "2026-12-08T04:22:00.220Z"
+    "generatedAt": "2026-12-09T10:04:06.716Z"
   },
   "results": [
     {
@@ -67,8 +67,8 @@
         "fixPasses": 0,
         "patches": 0
       },
-      "compileMedianMs": 0.247,
-      "lintMedianMs": 9.03
+      "compileMedianMs": 0.251,
+      "lintMedianMs": 11.53
     },
     {
       "id": "desk-monitor",
@@ -115,8 +115,8 @@
         "fixPasses": 0,
         "patches": 0
       },
-      "compileMedianMs": 0.204,
-      "lintMedianMs": 3.71
+      "compileMedianMs": 0.234,
+      "lintMedianMs": 7.74
     },
     {
       "id": "wall-frame",
@@ -157,8 +157,8 @@
         "fixPasses": 0,
         "patches": 0
       },
-      "compileMedianMs": 0.076,
-      "lintMedianMs": 1.29
+      "compileMedianMs": 0.111,
+      "lintMedianMs": 1.41
     },
     {
       "id": "ceiling-lamp",
@@ -199,8 +199,8 @@
         "fixPasses": 0,
         "patches": 0
       },
-      "compileMedianMs": 0.132,
-      "lintMedianMs": 1.7
+      "compileMedianMs": 0.183,
+      "lintMedianMs": 2.05
     },
     {
       "id": "shelf-books",
@@ -249,8 +249,8 @@
         "fixPasses": 0,
         "patches": 0
       },
-      "compileMedianMs": 0.181,
-      "lintMedianMs": 3.21
+      "compileMedianMs": 0.213,
+      "lintMedianMs": 3.28
     },
     {
       "id": "door-hinge",
@@ -291,8 +291,8 @@
         "fixPasses": 1,
         "patches": 1
       },
-      "compileMedianMs": 0.198,
-      "lintMedianMs": 4.37
+      "compileMedianMs": 0.21,
+      "lintMedianMs": 4.09
     },
     {
       "id": "rover-axles",
@@ -333,8 +333,8 @@
         "fixPasses": 1,
         "patches": 1
       },
-      "compileMedianMs": 0.219,
-      "lintMedianMs": 8.62
+      "compileMedianMs": 0.227,
+      "lintMedianMs": 8.24
     },
     {
       "id": "camera-statue",
@@ -375,8 +375,8 @@
         "fixPasses": 1,
         "patches": 1
       },
-      "compileMedianMs": 0.063,
-      "lintMedianMs": 1.26
+      "compileMedianMs": 0.111,
+      "lintMedianMs": 1.47
     },
     {
       "id": "parkour-gap",
@@ -409,8 +409,8 @@
         "fixPasses": 1,
         "patches": 1
       },
-      "compileMedianMs": 0.195,
-      "lintMedianMs": 6.12
+      "compileMedianMs": 0.168,
+      "lintMedianMs": 2.61
     },
     {
       "id": "csg-doorway",
@@ -451,8 +451,8 @@
         "fixPasses": 0,
         "patches": 0
       },
-      "compileMedianMs": 0.188,
-      "lintMedianMs": 2.34
+      "compileMedianMs": 0.211,
+      "lintMedianMs": 2.87
     }
   ]
 }

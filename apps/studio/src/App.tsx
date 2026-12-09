@@ -37,7 +37,7 @@ import { usePlayback } from "./lib/usePlayback";
 
 export { formatScene };
 
-export const STUDIO_VERSION = "3.1.0";
+export const STUDIO_VERSION = "3.2.0";
 
 /** Viewer zoom is reported against a 1920×1080 timeline, as Resolve does. */
 const TIMELINE_RES: [number, number] = [1920, 1080];
@@ -785,7 +785,7 @@ export function App() {
       <nav className="hs-pagebar" aria-label="Pages">
         <div className="hs-pagebar-mark">
           <span className="hs-mark-glyph" aria-hidden="true" />
-          HyperStage <span title={`v${STUDIO_VERSION}`}>3.1</span>
+          HyperStage <span title={`v${STUDIO_VERSION}`}>{STUDIO_VERSION.split(".").slice(0, 2).join(".")}</span>
           <small data-testid="version">v{STUDIO_VERSION}</small>
         </div>
         <div className="hs-pagebar-tabs" role="tablist">

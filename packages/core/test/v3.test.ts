@@ -300,11 +300,11 @@ describe("Preset 7: Chrono Citadel", () => {
   it("is registered as a playable game preset", () => {
     expect(preset?.id).toBe("chrono-citadel");
     expect(getPreset("chrono-citadel")).toBe(preset);
-    expect(GAME_PRESETS).toHaveLength(1);
+    expect(GAME_PRESETS).toHaveLength(2);
     expect(PRESETS[6]).toBe(preset);
     expect(GAME_PRESETS[0]).toBe(preset);
     expect(ALL_PRESETS).toBe(PRESETS);
-    expect(ALL_PRESETS.map((p) => p.index)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(ALL_PRESETS.map((p) => p.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(preset?.title).toBe("Chrono Citadel \u2014 Complete 3D Action Adventure");
   });
 

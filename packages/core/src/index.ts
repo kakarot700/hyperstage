@@ -84,3 +84,12 @@ export {
 } from "./game-world.js";
 export type { BuildGameWorldOptions } from "./game-world.js";
 export { chronoCitadel } from "./presets-v3.js";
+export { BIG_LEVEL_DISTRICT_M, BIG_LEVEL_MAX_SCALE, BIG_LEVEL_MIN_SCALE, bigLevelScale, generateBigLevel } from "./big-level.js";
+export type { BigLevelOptions } from "./big-level.js";
+export { SKY_ARCHIPELAGO_SCALE, SKY_ARCHIPELAGO_SEED, skyArchipelago } from "./presets-v32.js";
+export { meshKernel } from "./mesh-kernel.js";
+export type { KernelQuat, KernelRawMesh, KernelVec3, MeshKernel } from "./mesh-kernel.js";
+export { shapeMeshSource, shapeSourceRaw } from "./mesh.js";
+export type { ShapeMeshSource } from "./mesh.js";
+export { PackWriter, decodeGameWorld, packGameWorld, rawMeshKey, unpackGameWorld } from "./world-pack.js";
+export type { GameWorldPack, PackedDoor, PackedGameWorld, PackedPlacement, PackedRange, PackedShape } from "./world-pack.js";

@@ -1,5 +1,6 @@
 import { csgVilla, motorizedRover, planetaryGearset } from "./presets-v2.js";
 import { chronoCitadel } from "./presets-v3.js";
+import { skyArchipelago } from "./presets-v32.js";
 import type { SceneAST, SceneNode, Vec3 } from "./schema.js";
 
 export interface ScenePreset {
@@ -301,9 +302,22 @@ const CHRONO_CITADEL_PRESET: ScenePreset = {
   scene: chronoCitadel(),
 };
 
+/** v3.2 Preset 8: the big-level showcase built by `generateBigLevel` (400 m, ~2000 solids, ~300 entities). */
+const SKY_ARCHIPELAGO_PRESET: ScenePreset = {
+  id: "sky-archipelago",
+  index: 8,
+  title: "Sky Archipelago \u2014 400 m Big Level",
+  description:
+    "A 400 m highland of 100 districts generated deterministically: terraced plaza isles with stairs and crates, prefab colonnades, ruins, towers and 12 key gates; about 2,000 solids, 60+ sentinels, 10 keys and a summit goal across the map.",
+  playable: true,
+  category: "game",
+  scene: skyArchipelago(),
+};
+
 /**
- * The 7 showcase presets (Studio tabs 1-7, `hyperstage init --preset 1..7`).
- * Presets 2, 4 and 6 are new in v2, 7 (Chrono Citadel) in v3; 1, 3 and 5 keep their v1 scenes.
+ * The 8 showcase presets (Studio tabs 1-8, `hyperstage init --preset 1..8`).
+ * Presets 2, 4 and 6 are new in v2, 7 (Chrono Citadel) in v3, 8 (Sky Archipelago) in v3.2;
+ * 1, 3 and 5 keep their v1 scenes.
  */
 export const PRESETS: ScenePreset[] = [
   {
@@ -361,12 +375,13 @@ export const PRESETS: ScenePreset[] = [
     scene: planetaryGearset(),
   },
   CHRONO_CITADEL_PRESET,
+  SKY_ARCHIPELAGO_PRESET,
 ];
 
 /** v3 game presets (scenes with a player and gameplay entities); a subset of `PRESETS`. */
-export const GAME_PRESETS: ScenePreset[] = [CHRONO_CITADEL_PRESET];
+export const GAME_PRESETS: ScenePreset[] = [CHRONO_CITADEL_PRESET, SKY_ARCHIPELAGO_PRESET];
 
-/** Every numbered showcase preset, 1..7 (kept for v3 pre-release callers; equal to `PRESETS`). */
+/** Every numbered showcase preset, 1..8 (kept for v3 pre-release callers; equal to `PRESETS`). */
 export const ALL_PRESETS: ScenePreset[] = PRESETS;
 
 /** v1 presets kept addressable by id for backward compatibility (`getPreset("arch-interior")`). */

@@ -5,14 +5,15 @@
 import { VertexWelder, csgRawMesh } from "./csg.js";
 import type { RawMesh } from "./csg.js";
 import { resolveMaterial } from "./materials.js";
+import { meshKernel } from "./mesh-kernel.js";
 import type { ResolvedMaterial } from "./materials.js";
-import { IDENTITY_QUAT, cross, dot, rotateVec, sub } from "./math.js";
+import { IDENTITY_QUAT, cross, dot, sub } from "./math.js";
 import { resolveScene } from "./resolver.js";
 import type { ResolvedGeometry, ResolvedScene } from "./resolver.js";
 import type { CsgOperation, GeometryNode, GeometrySpec, Quat, SceneAST, ShapeSpec, Vec3 } from "./schema.js";
 import { gltfSize, shapeQuaternion } from "./shapes.js";
 import type { Aabb } from "./shapes.js";
-import { terrainRawMesh } from "./terrain.js";
+import { terrainHeightfield, terrainRawMesh } from "./terrain.js";
 
 /** Indexed triangle mesh: xyz positions, unit xyz normals, uint32 triangle indices (CCW = outward). */
 export interface TriangleMesh {
@@ -52,6 +53,7 @@ export interface ManifoldReport {
 }
 
 const DEFAULT_SEGMENTS = 32;
+const KERNEL = meshKernel();
 
 function segmentsOf(options: MeshOptions | undefined): number {
   const s = Math.round(options?.segments ?? DEFAULT_SEGMENTS);
@@ -70,29 +72,7 @@ function pushVertex(mesh: RawMesh, p: Vec3, n: Vec3): number {
 }
 
 function boxRaw(size: Vec3): RawMesh {
-  const mesh = emptyRaw();
-  const h: Vec3 = [size[0] / 2, size[1] / 2, size[2] / 2];
-  const faces: [Vec3, Vec3, Vec3][] = [
-    [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
-    [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-    [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
-    [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
-    [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
-    [[0, 0, -1], [0, 1, 0], [1, 0, 0]],
-  ];
-  for (const [n, u, v] of faces) {
-    const corner = (su: number, sv: number): Vec3 => [
-      (n[0] + u[0] * su + v[0] * sv) * h[0],
-      (n[1] + u[1] * su + v[1] * sv) * h[1],
-      (n[2] + u[2] * su + v[2] * sv) * h[2],
-    ];
-    const a = pushVertex(mesh, corner(-1, -1), n);
-    const b = pushVertex(mesh, corner(1, -1), n);
-    const c = pushVertex(mesh, corner(1, 1), n);
-    const d = pushVertex(mesh, corner(-1, 1), n);
-    mesh.indices.push(a, b, c, a, c, d);
-  }
-  return mesh;
+  return KERNEL.boxRaw(size);
 }
 
 /** Profile sample for a surface of revolution about Y: radius, height, and the outward normal's (radial, y) parts. */
@@ -197,18 +177,7 @@ function torusRaw(radius: number, tube: number, segments: number): RawMesh {
 }
 
 function transformRaw(mesh: RawMesh, q: Quat, t: Vec3): RawMesh {
-  const out: RawMesh = { positions: new Array<number>(mesh.positions.length), normals: new Array<number>(mesh.normals.length), indices: mesh.indices.slice() };
-  for (let i = 0; i < mesh.positions.length; i += 3) {
-    const p = rotateVec(q, [mesh.positions[i] ?? 0, mesh.positions[i + 1] ?? 0, mesh.positions[i + 2] ?? 0]);
-    const n = rotateVec(q, [mesh.normals[i] ?? 0, mesh.normals[i + 1] ?? 0, mesh.normals[i + 2] ?? 0]);
-    out.positions[i] = p[0] + t[0];
-    out.positions[i + 1] = p[1] + t[1];
-    out.positions[i + 2] = p[2] + t[2];
-    out.normals[i] = n[0];
-    out.normals[i + 1] = n[1];
-    out.normals[i + 2] = n[2];
-  }
-  return out;
+  return { positions: KERNEL.transformPositions(mesh.positions, q, t), normals: KERNEL.transformNormals(mesh.normals, q), indices: mesh.indices.slice() };
 }
 
 function shapeRaw(spec: ShapeSpec, segments: number): RawMesh {
@@ -265,6 +234,41 @@ export function buildGeometryMesh(spec: GeometrySpec, options?: MeshOptions): Tr
 /** World-space mesh of a resolved geometry node (resolver centre + quaternion applied). */
 export function buildNodeMesh(geometry: ResolvedGeometry, options?: MeshOptions): TriangleMesh {
   return toMesh(transformRaw(shapeRaw(geometry.node, segmentsOf(options)), geometry.quaternion, geometry.center));
+}
+
+/**
+ * v3.2: the compact source of a shape's local raw mesh, for exporters that rebuild meshes in the
+ * runtime with `meshKernel` (bit-identical to the core builders): box parameters, terrain height
+ * samples, or the explicit float64 raw mesh for every other kind.
+ */
+export type ShapeMeshSource =
+  | { type: "box"; size: Vec3 }
+  | { type: "terrain"; heights: Float64Array; resolution: number; width: number; depth: number; maxHeight: number }
+  | { type: "mesh"; raw: RawMesh };
+
+export function shapeMeshSource(spec: ShapeSpec, options?: MeshOptions): ShapeMeshSource {
+  switch (spec.kind) {
+    case "box":
+    case "ramp":
+      return { type: "box", size: [spec.size[0], spec.size[1], spec.size[2]] };
+    case "gltf": {
+      const size = gltfSize(spec);
+      return { type: "box", size: [Math.abs(size[0]), Math.abs(size[1]), Math.abs(size[2])] };
+    }
+    case "terrain": {
+      const field = terrainHeightfield(spec);
+      return { type: "terrain", heights: field.heights, resolution: field.resolution, width: field.width, depth: field.depth, maxHeight: field.maxHeight };
+    }
+    default:
+      return { type: "mesh", raw: shapeRaw(spec, segmentsOf(options)) };
+  }
+}
+
+/** Raw (float64, unrounded) local mesh of a shape source, through the shared kernel. */
+export function shapeSourceRaw(source: ShapeMeshSource): RawMesh {
+  if (source.type === "box") return KERNEL.boxRaw(source.size);
+  if (source.type === "terrain") return KERNEL.terrainRaw(source.heights, source.resolution, source.width, source.depth, source.maxHeight);
+  return source.raw;
 }
 
 /** Local + world meshes, resolved material and tight bounds for every geometry node, in declaration order. */

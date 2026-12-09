@@ -29,6 +29,10 @@ export {
   buildNavGrid,
   navigateOnGrid,
   navReachableCells,
+  floodNavCells,
+  NavReach,
+  navCellCapacity,
+  MAX_NAV_MOVES,
   forEachNavMove,
   locateNavCell,
   locateSpawnCell,
@@ -42,7 +46,9 @@ export {
   NAV_JUMP_M,
   JUMP_TORSO_M,
 } from "./pass-navmesh.js";
-export type { NavResult, NavGrid, Column } from "./pass-navmesh.js";
+export type { NavResult, NavGrid, Column, NavCellSet } from "./pass-navmesh.js";
+export { UniformGrid, BruteForceIndex, broadphaseOf, setBroadphaseMode } from "./broadphase.js";
+export type { AabbLike, Broadphase, BroadphaseMode } from "./broadphase.js";
 export {
   contact,
   shapeOf,

@@ -12,7 +12,7 @@ import type { LintReport, SpatialDiagnostic } from "@hyperstage/spatial-linter";
 import { exportSceneHtml } from "@hyperstage/mcp-server/html-exporter";
 import { loadThreeSources } from "@hyperstage/mcp-server/three-sources";
 
-export const VERSION = "3.1.0";
+export const VERSION = "3.2.0";
 export const EXPORT_FORMATS = ["html", "glb", "stl"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export const AGENT_TARGETS = ["hark", "openhands", "claude", "cursor"] as const;

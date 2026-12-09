@@ -72,7 +72,8 @@ describe("hyperstage CLI", () => {
 
   it("init lists all presets and exports preset 7 as a playable game", () => {
     const help = cli("init", "--help");
-    expect(help.stdout).toContain("7 built-in presets");
+    expect(help.stdout).toContain("8 built-in presets");
+    expect(help.stdout).toContain("8:sky-archipelago");
     expect(help.stdout).toContain("7:chrono-citadel");
     expect(cli("init", p("bad.scene.json"), "--preset", "99").stderr).toContain("7:chrono-citadel");
     const init = cli("init", p("citadel.scene.json"), "--preset", "7");

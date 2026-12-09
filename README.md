@@ -1,19 +1,21 @@
 # HyperStage
 
 [![CI](https://github.com/kakarot700/hyperstage/actions/workflows/ci.yml/badge.svg)](https://github.com/kakarot700/hyperstage/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-3.1.0-e64b3c.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-3.2.0-e64b3c.svg)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6366f1.svg)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-7%20tools-22d3ee.svg)](https://modelcontextprotocol.io)
 [![Rapier3D WASM](https://img.shields.io/badge/physics-Rapier3D%20WASM-f59e0b.svg)](https://rapier.rs)
 [![Benchmark](https://img.shields.io/badge/spatial%20benchmark-10%2F10-10b981.svg)](benchmarks/BENCHMARK.md)
 
-**v3.1 — a deterministic 3D game engine, physics, robotics and CAD compiler built for AI coding agents, with a DaVinci Resolve-style Studio.**
+**v3.2 — a deterministic 3D game engine, physics, robotics and CAD compiler built for AI coding agents, with a DaVinci Resolve-style Studio.**
 
 Agents describe worlds as a typed **SceneAST** (JSON or zero-DOM TSX) and place objects **relationally** with `snapTo` instead of guessing coordinates. HyperStage resolves the anchors, carves CSG solids, simulates joints and motors for 180 ticks in Rapier3D, and returns a **spatial lint report** with a machine-applicable fix for every problem. Clean scenes export to binary glTF (`.glb`), watertight binary STL (`.stl`) for 3D printing, or a standalone playable `.html`.
 
 **New in v3.0:** HyperStage compiles complete, playable 3D action games from one SceneAST. Reusable **prefabs**, seeded **terrain** heightfields, a **player** controller with a blaster, **entities** (patrolling / chasing / turret enemies, health / coin / key pickups, checkpoints, hazards and key-locked doors), a glass **HUD**, procedural **WebAudio** SFX (`@hyperstage/audio`, zero dependencies, no audio files) and a sixth compiler pass, **E06_BROKEN_GAMEPLAY_LOOP**, that proves every enemy stands on real ground and every required key is reachable before the level ships.
 
 **New in v3.1:** the Studio is redesigned as a DaVinci Resolve-style workspace: charcoal panels, a red playhead, and a bottom page bar with **Media · Edit · Nodes · Physics · Deliver** pages (see [Studio](#studio)).
+
+**New in v3.2: big levels.** `generateBigLevel({ seed, scale })` builds deterministic, lint-clean worlds up to 480 m across, and **Preset 8 · Sky Archipelago** is a 400 m level with about 2,000 solids built from it. To handle that size, the linter uses a uniform-grid **broadphase** with allocation-free nav flood and A* (full E01–E06 lint 2.0 s → 1.1 s). The game sim uses an allocation-free **spatial-hash** sphere resolve. The Studio renders static bodies as **instanced** batches, and the exporter ships a **packed world** with deduped geometry and materials (HTML 16.4 MB → 2.1 MB, 2,533 → 99 draw calls). See [Big levels](#big-levels-v32).
 
 ![HyperStage Studio Edit page](verification/studio.png)
 
@@ -27,6 +29,15 @@ Agents describe worlds as a typed **SceneAST** (JSON or zero-DOM TSX) and place 
 A 100 × 100 m seeded terrain valley, a CSG-carved gate wall and temple shrine on a citadel plateau, 5 `ruined-pillar` and 4 `temple-torch` prefab instances (with their own point lights), 3 patrolling sentinels (one drops a key when defeated), 3 energy keys that unlock a motorized drawbridge over a lava moat, health orbs, chrono coins and a checkpoint. The goal (`citadel-heart`) needs all 3 keys. It lints with 0 diagnostics: E06 confirms the drawbridge opens and 3/3 keys are reachable with the door closed. Open it in Studio (tab 7), or `hyperstage init citadel.scene.json --preset 7 && hyperstage export citadel.scene.json -o citadel.html` for a single-file playable game.
 
 **Controls:** `WASD` move · `Space` jump · `Click` / `E` fire · `R` respawn at the last checkpoint · `M` mute · `C` cycle camera (third-person → first-person → isometric). Audio unlocks on the first input, as browsers require.
+
+## Preset 8 · Sky Archipelago — a 400 m big level
+
+| | |
+| --- | --- |
+| ![Sky Archipelago exported as a playable game](verification/preset8-game.png) | ![Sky Archipelago in the Studio editor](verification/preset8-edit.png) |
+| **Exported game**: the single-file `.html` from the Deliver page, played in a browser | **Edit mode**: 100 districts of plaza isles, colonnades, ruins, towers and key gates, drawn as instanced batches |
+
+A 400 × 400 m highland split into 10 × 10 districts and generated deterministically (`generateBigLevel({ seed: 8, scale: 10 })`). It has terraced plaza isles with stairs and dynamic crates, `ruined-pillar` colonnades, wall ruins and towers, and 12 key gates with sliding doors. In total that is about 2,000 resolved solids and about 300 entities: sentinels, keys, health orbs, coins, checkpoints and hazards. It lints VALID: E06 proves the 10 keys and 12 gates form a solvable progression. Open it in Studio (tab 8), or `hyperstage init sky.scene.json --preset 8 && hyperstage export sky.scene.json -o sky.html` for a playable game of about 2 MB.
 
 ## Showcase
 
@@ -54,6 +65,31 @@ Ten spatial authoring tasks, each written once with absolute coordinates (**base
 
 The baselines are hand-authored to reproduce mistakes agents commonly make with absolute coordinates (forgotten half-extents, sign errors, misaligned joint anchors, occluded cameras, unreachable goals). They are not measured from a live model. Reproduce with `node benchmarks/run-benchmark.mjs`, which writes `benchmarks/results.json` and `benchmarks/BENCHMARK.md`.
 
+## Big levels (v3.2)
+
+Measured with `node benchmarks/big-level.mjs --scale 10 --seed 1 --headless --studio` on a generated 400 m level (2007 solids, 307 entities, 12 key gates). **baseline** is v3.1.0 and **after** is v3.2.0. Raw numbers are in [benchmarks/big-level-results.json](benchmarks/big-level-results.json), and the full table is in [BENCHMARK.md](benchmarks/BENCHMARK.md#big-levels-v32).
+
+| Metric | baseline (v3.1.0) | after (v3.2.0) |
+| --- | --- | --- |
+| Full lint, E01–E06 | 2040 ms | **1132 ms** |
+| E06 gameplay pass | 1441 ms | **516 ms** |
+| Autofix (10 diagnostics, 2 passes) | 4935 ms | **2470 ms** |
+| Game sim mean / p95 / max per tick | 0.80 / 1.69 / 11.95 ms | **0.78 / 1.33 / 5.97 ms** |
+| HTML export size | 16.36 MB | **2.14 MB** |
+| Exported game draw calls / triangles | 2533 / 252.7k | **99 / 77.7k** |
+| Exported game fps / first tick (headless) | 2.24 fps / 1556 ms | **4.62 fps / 38 ms** |
+| Studio Play Mode draw calls / fps (headless) | 1846 / 3.87 fps | **105 / 6.99 fps** |
+| Studio edit draw calls / fps (headless) | 1497 / 4.39 fps | 479 / 3.99 fps (fps unchanged within noise) |
+| Console errors | 0 | **0** |
+
+FPS comes from headless Chromium on SwiftShader, a CPU rasteriser, in a single run, so it is noisy and not representative of a real GPU.
+
+**Honest limits:**
+- **No chunk streaming.** The whole level stays in memory and is inlined in the export.
+- **No multi-scene levels.** One SceneAST is one level.
+- **Studio edit fps is unchanged** at about 4 fps headless. Draw calls fell 68 %, but SwiftShader is limited by fill rate and bloom.
+- **Breaking change** for code that reads `ExportedMesh`: per-mesh buffer ranges and material fields became `geometry` / `material` indices into `BakedMeshes.geometries` / `BakedMeshes.materials`.
+
 ## Quick start
 
 Requires Node 22 (≥ 20 works) and pnpm 10 (`corepack enable` picks up the pinned version).
@@ -75,6 +111,9 @@ node packages/cli/bin/hyperstage.js export gears.scene.json --format glb -o gear
 node packages/cli/bin/hyperstage.js init citadel.scene.json --preset 7
 node packages/cli/bin/hyperstage.js lint citadel.scene.json             # E01–E06, exit 0
 node packages/cli/bin/hyperstage.js export citadel.scene.json -o citadel.html  # playable game + inlined audio
+node packages/cli/bin/hyperstage.js init sky.scene.json --preset 8         # Sky Archipelago, 400 m big level
+node packages/cli/bin/hyperstage.js lint sky.scene.json                    # ~2,000 solids, E01–E06 in about 1 s
+node packages/cli/bin/hyperstage.js export sky.scene.json -o sky.html      # packed world, about 2 MB
 node packages/cli/bin/hyperstage.js lint rover.scene.tsx --fix         # TSX works; writes rover.scene.fixed.json
 node packages/cli/bin/hyperstage.js skills install --target .
 
@@ -245,7 +284,7 @@ The six passes run in this order, and `autoFixScene` repairs in priority order E
 
 ## MCP server
 
-`node packages/mcp-server/bin/hyperstage-mcp.js` (stdio, server version 3.1.0). Tools:
+`node packages/mcp-server/bin/hyperstage-mcp.js` (stdio, server version 3.2.0). Tools:
 
 1. `hyperstage_compile_and_lint({ sceneJson })` — E01–E06 report (plus the `gameplay` summary for game scenes)
 2. `hyperstage_inspect_bounds({ sceneJson })`
@@ -253,7 +292,9 @@ The six passes run in this order, and `autoFixScene` repairs in priority order E
 4. `hyperstage_test_playability({ sceneJson })`
 5. `hyperstage_export_html({ sceneJson, title? })` — interactive player (timeline playback, WASD + Space, camera presets); scenes with a `player` export as a single-file playable game with HUD and inlined audio
 6. `hyperstage_export_cad({ sceneJson, format: "glb" | "stl" })` — base64 binary glTF 2.0 or watertight binary STL
-7. `hyperstage_get_examples({ category?: "game" | "robotics" | "architecture" | "cad" })` — verified, lint-clean starter scenes
+7. `hyperstage_get_examples({ category?: "game" | "robotics" | "architecture" | "cad" })` — verified, lint-clean starter scenes, including every preset (1–8)
+
+Example: `hyperstage_get_examples({ category: "game" })` returns Chrono Citadel (preset 7) and Sky Archipelago (preset 8, id `sky-archipelago`) with the other game scenes. Pass the Sky Archipelago `sceneJson` to `hyperstage_compile_and_lint` (VALID, 12 gates / 10 keys in the `gameplay` summary), then to `hyperstage_export_html` for a playable big level of about 2 MB.
 
 Every result comes back as `content[0].text` (JSON) and `structuredContent`; domain errors (invalid JSON, schema issues, anchor cycles) come back as `isError: true`. Only JSON-RPC frames go to stdout; logs go to stderr.
 
@@ -305,12 +346,12 @@ stdio_servers = [
 A DaVinci Resolve-style workspace built on three.js (procedural room-environment lighting, fog, UnrealBloom → ACES filmic tone mapping, PCF shadows and PBR material presets). It follows Resolve's look and layout: charcoal panels (`#1f1f22` / `#28282b` / `#313135`) with thin `#0d0d0f` separators, muted grey 11–12 px text, uppercase panel headers, 2 px controls and a single orange-red accent (`#e64b3c`) for the playhead and active states. It uses no Blackmagic logos, icons or assets: every icon is an inline SVG drawn for HyperStage.
 
 - **Top bar:** panel toggles on the left (Scene Tree, DSL, Nodes, Inspector, Diagnostics), the project name `HyperStage — <scene>` in the center, and **AI Generate** and **Commands** (`Ctrl K`) on the right.
-- **Page bar** at the bottom: centered icon and label tabs, the HyperStage 3.1 mark on the left, and home and settings on the right. `Shift+2/4/5/6/8` switch pages, matching Resolve's shortcuts.
+- **Page bar** at the bottom: centered icon and label tabs, the HyperStage 3.2 mark on the left, and home and settings on the right. `Shift+2/4/5/6/8` switch pages, matching Resolve's shortcuts.
 
 | | |
 | --- | --- |
 | ![Media page](verification/resolve-media.png) | ![Edit page](verification/resolve-edit.png) |
-| **Media**: the 7 presets as thumbnail clips in bins (front-elevation silhouettes drawn from the resolved geometry), with clip metadata and a **JSON import**. Clicking a clip loads it and opens Edit. | **Edit**: scene tree and the syntax-highlighted Scene DSL on the left, the viewer in the center, the Inspector and Diagnostics on the right, and the timeline below. |
+| **Media**: the 8 presets as thumbnail clips in bins (front-elevation silhouettes drawn from the resolved geometry), with clip metadata and a **JSON import**. Clicking a clip loads it and opens Edit. | **Edit**: scene tree and the syntax-highlighted Scene DSL on the left, the viewer in the center, the Inspector and Diagnostics on the right, and the timeline below. |
 | ![Nodes page](verification/resolve-nodes.png) | ![Physics page](verification/resolve-physics.png) |
 | **Nodes**: a read-only, Fusion-style SVG node graph of the scene. It draws solids, CSG with its base/tool operands, terrain, prefabs → instances, entities and the player, with wires for snapTo, CSG operands, joints, triggers, doors, drops and the spawn. Drag to pan, scroll to zoom, click a node to select it. | **Physics** (the Color page analogue): the E01–E06 checks, the diagnostics list with one-click **Auto-Fix**, and four SVG scopes: per-pass ms, awake bodies over the rollout (with the playhead), body counts and diagnostics per code. |
 | ![Deliver page](verification/resolve-deliver.png) | |
@@ -327,7 +368,7 @@ Speeds run 0.25× to 2×.
 
 **Inspector.** Rows are dense: label on the left, value on the right, and X/Y/Z cells for vectors. The frame field is drag-to-scrub.
 
-Presets: 1 Broken Tower → Auto-Fixed Castle · 2 Motorized Rover & Drawbridge · 3 Playable Parkour Arena · 4 CSG Villa · 5 Rube Goldberg Marble Cascade · 6 3D-Printable Planetary Gearset · 7 Chrono Citadel. Digits `1`–`7` load them from any page.
+Presets: 1 Broken Tower → Auto-Fixed Castle · 2 Motorized Rover & Drawbridge · 3 Playable Parkour Arena · 4 CSG Villa · 5 Rube Goldberg Marble Cascade · 6 3D-Printable Planetary Gearset · 7 Chrono Citadel · 8 Sky Archipelago (400 m big level). Digits `1`–`8` load them from any page.
 
 **Play Mode.** For a scene with a `player`, **PLAY GAME** (in the transport bar) mounts the same game view the HTML exporter ships (entities, HUD, input, audio) over the viewer. `Esc` or **EXIT PLAY** returns to the editor. Scenes with only a `spawn` keep the v2 walk-through. Prefab instances appear in the scene tree with their expanded children one level deeper. The BYOK Gemini/Mistral generator (**AI Generate**, or the gear icon) runs Generate → Lint → Auto-Repair and keeps the key in `localStorage`.
 
@@ -345,7 +386,7 @@ Presets: 1 Broken Tower → Auto-Fixed Castle · 2 Motorized Rover & Drawbridge 
 node verification/verify-studio.mjs
 ```
 
-The script builds the studio, serves `vite preview` on port 4173 and drives it with headless Chromium at 1440×900 @2x: the Resolve shell (title, page tabs, panel toggles, timecode), the Physics page on the broken Preset 1, Preset 1 before and after Auto-Fix, timeline scrub and play, the Media page, presets 2–7 loaded from Media and each linting VALID, the Edit page (tracks, red playhead, transport, inspector) and the Nodes page (CSG operand wires, click-to-select), then Preset 7 in Play Mode (sim ticks, W walks, E fires, HUD visible, zero console errors, clean exit), and the Deliver page: the playable `.html` export, `.glb` / `.stl` downloads and a Render All queue. It writes the screenshots above plus `verification/verification-log.txt`, and exits non-zero on any console error, page error or failed check.
+The script builds the studio, serves `vite preview` on port 4173 and drives it with headless Chromium at 1440×900 @2x: the Resolve shell (title, page tabs, panel toggles, timecode), the Physics page on the broken Preset 1, Preset 1 before and after Auto-Fix, timeline scrub and play, the Media page, presets 2–7 loaded from Media and each linting VALID, the Edit page (tracks, red playhead, transport, inspector) and the Nodes page (CSG operand wires, click-to-select), then Preset 7 in Play Mode (sim ticks, W walks, E fires, HUD visible, zero console errors, clean exit), and the Deliver page: the playable `.html` export, `.glb` / `.stl` downloads and a Render All queue. Last, Preset 8 (Sky Archipelago) loads from Media, lints VALID and renders a non-blank edit view (`preset8-edit.png`). Its Deliver `.html` export is checked to be under 6 MB, then opened standalone, where the sim must tick and the canvas must be non-blank with zero console errors (`preset8-game.png`). It writes the screenshots above plus `verification/verification-log.txt`, and exits non-zero on any console error, page error or failed check.
 
 Full green gate (the same steps CI runs on Node 22):
 

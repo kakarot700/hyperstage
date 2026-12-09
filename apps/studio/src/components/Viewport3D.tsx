@@ -54,6 +54,16 @@ const HDR = {
 const BLOOM = { strength: 0.35, radius: 0.55, threshold: 0.85 } as const;
 const ENV_INTENSITY = 0.45;
 const FOG_DENSITY = 0.018;
+/** v3.2: fully fogged (>= 99.9 %) beyond sqrt(-ln 0.001) / density metres. */
+const FOG_FULL = Math.sqrt(-Math.log(0.001));
+/** Worlds wider than this (metres) fit their fog to the hero camera's reach instead of the span. */
+const BIG_WORLD_M = 150;
+/** density x reach for big worlds: the far edge of the map ends ~70 % fogged. */
+const BIG_WORLD_FOG_REACH = 1.1;
+/** Layer of per-body proxies whose pixels an InstancedMesh batch draws (picked and walked on, never rendered). */
+const PROXY_LAYER = 3;
+/** Edge of the square tiles static batches are split into. */
+const BATCH_TILE_M = 64;
 const BG = 0x08090a;
 const TWEEN_MS = 950;
 const FLY_MS = 720;
@@ -106,6 +116,21 @@ function geometryFor(node: GeometryNode): THREE.BufferGeometry {
       geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
       return geometry;
     }
+  }
+}
+
+/** Cache key for shapes whose three.js geometry depends only on their dimensions (null: build per node). */
+function sharedShapeKey(node: GeometryNode): string | null {
+  switch (node.kind) {
+    case "sphere":
+      return `sphere:${node.radius}`;
+    case "cylinder":
+      return `cylinder:${node.radiusTop},${node.radiusBottom},${node.height}`;
+    case "box":
+    case "ramp":
+      return `box:${node.size.join(",")}`;
+    default:
+      return null;
   }
 }
 
@@ -198,6 +223,22 @@ function createArrow(origin: THREE.Vector3, direction: THREE.Vector3, length: nu
   return group;
 }
 
+/** Per-frame render counters of the edit viewport (benchmarks and verification). */
+export interface StudioRenderInfo {
+  frames: number;
+  drawCalls: number;
+  triangles: number;
+  meshes: number;
+  objects: number;
+  suspended: boolean;
+}
+
+declare global {
+  interface Window {
+    __hyperstageStudio?: { renderInfo(): StudioRenderInfo };
+  }
+}
+
 class StageController {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -223,6 +264,10 @@ class StageController {
   private readonly errorGroup = new THREE.Group();
   private readonly ghostGroup = new THREE.Group();
   private readonly selectionGroup = new THREE.Group();
+  /** v3.2: InstancedMesh batches of static bodies sharing geometry + material. */
+  private readonly batchGroup = new THREE.Group();
+  private readonly batched = new Set<string>();
+  private worldSpan = 40;
   private readonly player: THREE.Mesh;
   private readonly resizeObserver: ResizeObserver;
   private readonly keys = new Set<string>();
@@ -247,6 +292,9 @@ class StageController {
   private goalReachedFired = false;
   private disposed = false;
   private suspended = false;
+  private frames = 0;
+  private drawCalls = 0;
+  private triangles = 0;
   gravityY = -9.81;
   onGoalReached: (() => void) | undefined;
   onSelect: ((id: string | null) => void) | undefined;
@@ -257,6 +305,8 @@ class StageController {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Counters span every pass of a frame (shadow, render, bloom); reset once per frame in loop().
+    this.renderer.info.autoReset = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -275,7 +325,8 @@ class StageController {
     this.scene.fog = new THREE.FogExp2(BG, FOG_DENSITY);
     this.scene.add(new THREE.HemisphereLight(0xc7d2fe, 0x0b0c10, 0.55));
     this.grid = createInfiniteGrid();
-    this.scene.add(this.grid, this.world, this.lights, this.trailGroup, this.navGroup, this.markerGroup, this.errorGroup, this.ghostGroup, this.selectionGroup);
+    this.raycaster.layers.enable(PROXY_LAYER);
+    this.scene.add(this.grid, this.world, this.batchGroup, this.lights, this.trailGroup, this.navGroup, this.markerGroup, this.errorGroup, this.ghostGroup, this.selectionGroup);
 
     this.player = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.3, 0.9, 6, 16),
@@ -478,6 +529,7 @@ class StageController {
   setScene(scene: SceneAST | null, resolved: ResolvedScene | null, animate: boolean, resetCamera: boolean): void {
     const previous = new Map<string, { p: THREE.Vector3; q: THREE.Quaternion }>();
     for (const [id, mesh] of this.meshes) previous.set(id, { p: mesh.position.clone(), q: mesh.quaternion.clone() });
+    this.clearBatches();
     disposeGroup(this.world);
     disposeGroup(this.lights);
     disposeGroup(this.markerGroup);
@@ -493,19 +545,36 @@ class StageController {
     const sky = new THREE.Color(scene.skyColor);
     this.scene.background = sky;
     if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.color.copy(sky);
+    this.fitToWorld(resolved);
+    // v3.2: one GPU geometry / material per distinct shape / PBR material (big levels repeat a few
+    // hundred prefab parts thousands of times), so static bodies can be instanced.
+    const geometries = new Map<string, THREE.BufferGeometry>();
+    const materials = new Map<string, THREE.MeshStandardMaterial>();
+    const wires = new Map<string, THREE.BufferGeometry>();
     for (const g of resolved.geometry) {
       const node = g.node;
       const pbr = resolveMaterial(node.material);
-      const material = new THREE.MeshStandardMaterial({
-        color: pbr.color,
-        metalness: pbr.metalness,
-        roughness: pbr.roughness,
-        transparent: pbr.transparent,
-        opacity: pbr.opacity,
-        emissive: pbr.emissive,
-        emissiveIntensity: pbr.emissiveIntensity,
-      });
-      const mesh = new THREE.Mesh(geometryFor(node), material);
+      const materialKey = JSON.stringify(pbr);
+      let material = materials.get(materialKey);
+      if (material === undefined) {
+        material = new THREE.MeshStandardMaterial({
+          color: pbr.color,
+          metalness: pbr.metalness,
+          roughness: pbr.roughness,
+          transparent: pbr.transparent,
+          opacity: pbr.opacity,
+          emissive: pbr.emissive,
+          emissiveIntensity: pbr.emissiveIntensity,
+        });
+        materials.set(materialKey, material);
+      }
+      const shapeKey = sharedShapeKey(node) ?? `node:${g.id}`;
+      let geometry = geometries.get(shapeKey);
+      if (geometry === undefined) {
+        geometry = geometryFor(node);
+        geometries.set(shapeKey, geometry);
+      }
+      const mesh = new THREE.Mesh(geometry, material);
       mesh.name = g.id;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -518,10 +587,15 @@ class StageController {
       this.home.set(g.id, { p, q });
 
       // X-Ray collision proxy: OBB edges (or sphere wireframe) that ride along with the mesh.
-      const wireGeometry =
-        node.kind === "sphere"
-          ? new THREE.WireframeGeometry(new THREE.SphereGeometry(node.radius, 12, 8))
-          : new THREE.EdgesGeometry(new THREE.BoxGeometry(g.localHalf[0] * 2, g.localHalf[1] * 2, g.localHalf[2] * 2));
+      const wireKey = node.kind === "sphere" ? `s:${node.radius}` : `b:${g.localHalf.join(",")}`;
+      let wireGeometry = wires.get(wireKey);
+      if (wireGeometry === undefined) {
+        wireGeometry =
+          node.kind === "sphere"
+            ? new THREE.WireframeGeometry(new THREE.SphereGeometry(node.radius, 12, 8))
+            : new THREE.EdgesGeometry(new THREE.BoxGeometry(g.localHalf[0] * 2, g.localHalf[1] * 2, g.localHalf[2] * 2));
+        wires.set(wireKey, wireGeometry);
+      }
       const wire = new THREE.LineSegments(
         wireGeometry,
         new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.9, depthTest: false }),
@@ -554,6 +628,7 @@ class StageController {
       this.tween = { start: performance.now(), duration: TWEEN_MS, from };
     } else {
       this.tween = null;
+      this.buildBatches();
     }
 
     if (resetCamera) {
@@ -564,6 +639,95 @@ class StageController {
     this.rebuildSelection();
   }
 
+  /** Fits fog density, far planes and (via addLight) the sun shadow camera to the world's extent. */
+  private fitToWorld(resolved: ResolvedScene): void {
+    let minX = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxZ = -Infinity;
+    for (const g of resolved.geometry) {
+      if (!Number.isFinite(g.min[0]) || !Number.isFinite(g.max[0]) || !Number.isFinite(g.min[2]) || !Number.isFinite(g.max[2])) continue;
+      minX = Math.min(minX, g.min[0]);
+      minZ = Math.min(minZ, g.min[2]);
+      maxX = Math.max(maxX, g.max[0]);
+      maxZ = Math.max(maxZ, g.max[2]);
+    }
+    this.worldSpan = Number.isFinite(minX) ? Math.max(1, maxX - minX, maxZ - minZ) : 40;
+    // Small scenes keep the v3 density; big levels thin the fog so the whole map stays readable.
+    let density = Math.min(FOG_DENSITY, 1.75 / this.worldSpan);
+    if (this.worldSpan > BIG_WORLD_M && this.sceneAst !== null && Number.isFinite(minX)) {
+      // Big levels: fit the fog to the hero camera's reach (its distance to the world centre plus
+      // half the span), so the centre stays ~35 % fogged and only the far edge fades out.
+      const pose = cameraPose("hero", this.sceneAst, resolved);
+      const reach = Math.hypot(pose.position[0] - (minX + maxX) / 2, pose.position[2] - (minZ + maxZ) / 2, pose.position[1]) + this.worldSpan / 2;
+      density = Math.min(density, BIG_WORLD_FOG_REACH / reach);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = density;
+    // Terrain dips below y = 0 in places: drop the floor grid under the terrain so it never pokes through.
+    let terrainMinY = Infinity;
+    for (const g of resolved.geometry) if (g.node.kind === "terrain" && Number.isFinite(g.min[1])) terrainMinY = Math.min(terrainMinY, g.min[1]);
+    this.grid.position.y = Number.isFinite(terrainMinY) ? Math.min(0, terrainMinY) - 0.05 : 0;
+    const gridDensity = this.grid.material.uniforms.uDensity;
+    if (gridDensity !== undefined) gridDensity.value = density;
+    // Nothing past full fog is visible: end the frustum there so it is culled, not drawn.
+    this.perspective.far = Math.max(160, (FOG_FULL / density) * 1.05);
+    this.perspective.updateProjectionMatrix();
+    this.ortho.far = Math.max(800, this.worldSpan * 3);
+    this.ortho.updateProjectionMatrix();
+  }
+
+  /** Static bodies sharing geometry + material are drawn by one InstancedMesh; their meshes become proxies. */
+  private buildBatches(): void {
+    this.clearBatches();
+    const groups = new Map<string, THREE.Mesh[]>();
+    for (const mesh of this.meshes.values()) {
+      if (mesh.userData.body !== "static") continue;
+      const material = mesh.material;
+      if (Array.isArray(material)) continue;
+      // 64 m tiles keep each batch spatially compact, so off-screen batches are frustum-culled.
+      const tile = `${Math.floor(mesh.position.x / BATCH_TILE_M)},${Math.floor(mesh.position.z / BATCH_TILE_M)}`;
+      const key = `${mesh.geometry.uuid}|${material.uuid}|${tile}`;
+      const list = groups.get(key) ?? [];
+      list.push(mesh);
+      groups.set(key, list);
+    }
+    for (const list of groups.values()) {
+      const first = list[0];
+      if (first === undefined || list.length < 2) continue;
+      const material = first.material;
+      if (Array.isArray(material)) continue;
+      const batch = new THREE.InstancedMesh(first.geometry, material, list.length);
+      batch.name = `batch:${first.name}+${list.length - 1}`;
+      batch.castShadow = true;
+      batch.receiveShadow = true;
+      list.forEach((mesh, i) => {
+        mesh.updateMatrix();
+        batch.setMatrixAt(i, mesh.matrix);
+        mesh.matrixAutoUpdate = false;
+        mesh.layers.set(PROXY_LAYER);
+        this.batched.add(mesh.name);
+      });
+      batch.instanceMatrix.needsUpdate = true;
+      batch.computeBoundingSphere();
+      this.batchGroup.add(batch);
+    }
+  }
+
+  private clearBatches(): void {
+    for (const child of [...this.batchGroup.children]) {
+      // Geometry and material are shared with the proxies (disposed with the world group).
+      if (child instanceof THREE.InstancedMesh) child.dispose();
+    }
+    this.batchGroup.clear();
+    for (const id of this.batched) {
+      const mesh = this.meshes.get(id);
+      if (mesh === undefined) continue;
+      mesh.layers.set(0);
+      mesh.matrixAutoUpdate = true;
+    }
+    this.batched.clear();
+  }
+
   private addLight(node: LightNode): void {
     const color = new THREE.Color(node.color ?? "#ffffff");
     if (node.castShadow === true) {
@@ -572,12 +736,15 @@ class StageController {
       light.castShadow = true;
       light.shadow.mapSize.set(2048, 2048);
       const cam = light.shadow.camera;
-      cam.left = -22;
-      cam.right = 22;
-      cam.top = 22;
-      cam.bottom = -22;
+      // Tight on small scenes (sharper shadows); never wider than the v3 22 m, which keeps big levels'
+      // shadow pass to the area around the focus instead of every caster on the map.
+      const s = Math.min(22, Math.max(12, this.worldSpan / 2 + 2));
+      cam.left = -s;
+      cam.right = s;
+      cam.top = s;
+      cam.bottom = -s;
       cam.near = 0.5;
-      cam.far = 90;
+      cam.far = Math.max(90, Math.min(1000, Math.hypot(node.position[0], node.position[1], node.position[2]) + this.worldSpan));
       light.shadow.bias = -0.0004;
       light.shadow.normalBias = 0.02;
       this.lights.add(light, light.target);
@@ -922,10 +1089,14 @@ class StageController {
         mesh.position.lerpVectors(from.p, to.p, k);
         mesh.quaternion.slerpQuaternions(from.q, to.q, Math.min(1, t * 1.4));
       }
-      if (t >= 1) this.tween = null;
+      if (t >= 1) {
+        this.tween = null;
+        this.buildBatches();
+      }
     } else {
       const frame = this.report?.frames[this.frameIndex];
       for (const [id, mesh] of this.meshes) {
+        if (this.batched.has(id)) continue;
         const tr = frame?.transforms[id];
         const home = this.home.get(id);
         if (tr !== undefined) {
@@ -959,9 +1130,24 @@ class StageController {
     if (u !== undefined) u.value = this.active.position;
     this.grid.position.x = Math.round(this.active.position.x / 10) * 10;
     this.grid.position.z = Math.round(this.active.position.z / 10) * 10;
+    this.renderer.info.reset();
     this.composer.render(dt);
+    this.frames += 1;
+    this.drawCalls = this.renderer.info.render.calls;
+    this.triangles = this.renderer.info.render.triangles;
     this.raf = requestAnimationFrame(this.loop);
   };
+
+  /** Render counters for headless benchmarks (`window.__hyperstageStudio.renderInfo()`). */
+  renderInfo(): StudioRenderInfo {
+    let objects = 0;
+    for (const root of [this.world, this.batchGroup]) {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.visible && obj.layers.isEnabled(0)) objects += 1;
+      });
+    }
+    return { frames: this.frames, drawCalls: this.drawCalls, triangles: this.triangles, meshes: this.meshes.size, objects, suspended: this.suspended };
+  }
 
   /** Pauses the render loop while another view (the game view) covers the stage. */
   setSuspended(suspended: boolean): void {
@@ -984,6 +1170,7 @@ class StageController {
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.removeEventListener("dblclick", this.onDoubleClick);
     this.controls.dispose();
+    this.clearBatches();
     for (const group of [this.world, this.lights, this.trailGroup, this.navGroup, this.markerGroup, this.errorGroup, this.ghostGroup, this.selectionGroup]) disposeGroup(group);
     disposeObject(this.player);
     disposeObject(this.grid);
@@ -1020,7 +1207,10 @@ export function Viewport3D(props: Viewport3DProps) {
     const stage = new StageController(host);
     stage.onCameraMode = setCameraMode;
     stageRef.current = stage;
+    const hook = { renderInfo: () => stage.renderInfo() };
+    window.__hyperstageStudio = hook;
     return () => {
+      if (window.__hyperstageStudio === hook) delete window.__hyperstageStudio;
       stage.dispose();
       stageRef.current = null;
     };

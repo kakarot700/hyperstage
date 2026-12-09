@@ -21,12 +21,13 @@ const base: SceneNode = { id: "base", kind: "box", size: [4, 2, 6], position: [1
 
 describe("schema", () => {
   it("accepts every preset", () => {
-    expect(PRESETS).toHaveLength(7);
-    expect(PRESETS.map((p) => p.index)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(PRESETS).toHaveLength(8);
+    expect(PRESETS.map((p) => p.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     for (const preset of [...PRESETS, ...LEGACY_PRESETS]) expect(() => parseScene(preset.scene)).not.toThrow();
     expect(getPreset("arch-interior")?.id).toBe("arch-interior");
     expect(getPreset(6)?.id).toBe("planetary-gearset");
     expect(getPreset(7)?.id).toBe("chrono-citadel");
+    expect(getPreset(8)?.id).toBe("sky-archipelago");
   });
 
   it("rejects duplicate ids, unknown snap targets and malformed vectors", () => {

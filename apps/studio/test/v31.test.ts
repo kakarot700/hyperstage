@@ -15,9 +15,9 @@ const scene = (n: number): SceneAST => {
   return p.scene;
 };
 
-describe("v3.1 version", () => {
-  it("is 3.1.0", () => {
-    expect(STUDIO_VERSION).toBe("3.1.0");
+describe("studio version", () => {
+  it("is 3.2.0", () => {
+    expect(STUDIO_VERSION).toBe("3.2.0");
   });
 });
 

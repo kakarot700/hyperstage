@@ -1,6 +1,6 @@
 {
   "name": "@hyperstage/spatial-linter",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Deterministic spatial linter (E01-E06) with Rapier3D rollouts, terrain heightfields, gameplay-loop checks and auto-fixer.",
   "license": "MIT",
   "type": "module",

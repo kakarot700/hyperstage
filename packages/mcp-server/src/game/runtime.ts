@@ -12,7 +12,8 @@ export interface GameViewMesh {
   body: string;
   positions: Float32Array;
   normals: Float32Array;
-  indices: Uint32Array;
+  /** v3.2: uint16 when the geometry has at most 65,535 vertices. Meshes sharing one geometry may share these arrays. */
+  indices: Uint16Array | Uint32Array;
   position: HelperVec3;
   quaternion: [number, number, number, number];
   color: string;
@@ -298,36 +299,162 @@ export function mountGameView(rt: GameViewRuntime): GameViewHandle {
     pivot: HelperVec3;
     axis: ThreeNs.Vector3;
   }
+  // v3.2 rendering: shared BufferGeometry per distinct geometry arrays and one material per distinct
+  // PBR material; every opaque non-door body (bodies never move in the game view; only doors do) is
+  // merged per (material, 64 m tile) into one world-space mesh, so draw calls scale with materials x
+  // tiles instead of bodies and far tiles are frustum / far-plane culled. Camera-collision rays hit
+  // per-body proxies that are never rendered.
+  const TILE_M = 64;
+  const doorNodes = new Set(world.doors.map((d) => d.nodeId));
+  const sharedGeometries = new Map<Float32Array, ThreeNs.BufferGeometry>();
+  const geometryOf = (m: GameViewMesh): ThreeNs.BufferGeometry => {
+    let geometry = sharedGeometries.get(m.positions);
+    if (geometry === undefined) {
+      geometry = track(new THREE.BufferGeometry());
+      geometry.setAttribute("position", new THREE.BufferAttribute(m.positions, 3));
+      geometry.setAttribute("normal", new THREE.BufferAttribute(m.normals, 3));
+      geometry.setIndex(new THREE.BufferAttribute(m.indices, 1));
+      geometry.computeBoundingSphere();
+      sharedGeometries.set(m.positions, geometry);
+    }
+    return geometry;
+  };
+  const materialKey = (m: GameViewMesh): string =>
+    `${m.color}|${m.metalness}|${m.roughness}|${m.opacity}|${m.emissive}|${m.emissiveIntensity}|${m.transparent ? 1 : 0}`;
+  const sharedMaterials = new Map<string, ThreeNs.MeshStandardMaterial>();
+  const materialOf = (m: GameViewMesh): ThreeNs.MeshStandardMaterial => {
+    const key = materialKey(m);
+    let material = sharedMaterials.get(key);
+    if (material === undefined) {
+      material = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: m.color,
+          metalness: m.metalness,
+          roughness: m.roughness,
+          emissive: m.emissive,
+          emissiveIntensity: m.emissiveIntensity,
+          transparent: m.transparent,
+          opacity: m.opacity,
+          depthWrite: !m.transparent,
+        }),
+      );
+      sharedMaterials.set(key, material);
+    }
+    return material;
+  };
   const meshById = new Map<string, ThreeNs.Mesh>();
   const solids: ThreeNs.Object3D[] = [];
+  const worldMin = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const worldMax = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+  const batches = new Map<string, { material: ThreeNs.MeshStandardMaterial; meshes: { m: GameViewMesh; matrix: ThreeNs.Matrix4 }[] }>();
+  const sphere = new THREE.Sphere();
   for (const m of rt.meshes) {
-    const geometry = track(new THREE.BufferGeometry());
-    geometry.setAttribute("position", new THREE.BufferAttribute(m.positions, 3));
-    geometry.setAttribute("normal", new THREE.BufferAttribute(m.normals, 3));
-    geometry.setIndex(new THREE.BufferAttribute(m.indices, 1));
-    geometry.computeBoundingSphere();
-    const material = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: m.color,
-        metalness: m.metalness,
-        roughness: m.roughness,
-        emissive: m.emissive,
-        emissiveIntensity: m.emissiveIntensity,
-        transparent: m.transparent,
-        opacity: m.opacity,
-        depthWrite: !m.transparent,
-      }),
+    const geometry = geometryOf(m);
+    const material = materialOf(m);
+    const matrix = new THREE.Matrix4().compose(
+      new THREE.Vector3(m.position[0], m.position[1], m.position[2]),
+      new THREE.Quaternion(m.quaternion[0], m.quaternion[1], m.quaternion[2], m.quaternion[3]),
+      new THREE.Vector3(1, 1, 1),
     );
+    if (geometry.boundingSphere !== null) {
+      sphere.copy(geometry.boundingSphere).applyMatrix4(matrix);
+      worldMin.min(new THREE.Vector3(sphere.center.x - sphere.radius, sphere.center.y - sphere.radius, sphere.center.z - sphere.radius));
+      worldMax.max(new THREE.Vector3(sphere.center.x + sphere.radius, sphere.center.y + sphere.radius, sphere.center.z + sphere.radius));
+    }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = m.id;
     mesh.position.set(m.position[0], m.position[1], m.position[2]);
     mesh.quaternion.set(m.quaternion[0], m.quaternion[1], m.quaternion[2], m.quaternion[3]);
     mesh.castShadow = !m.transparent;
     mesh.receiveShadow = true;
-    scene.add(mesh);
     meshById.set(m.id, mesh);
-    if (!m.transparent && m.body !== "dynamic") solids.push(mesh);
+    const merge = !m.transparent && !doorNodes.has(m.id) && (geometry.boundingSphere?.radius ?? 0) <= TILE_M;
+    if (merge) {
+      const key = `${materialKey(m)}#${Math.floor(m.position[0] / TILE_M)},${Math.floor(m.position[2] / TILE_M)}`;
+      const batch = batches.get(key) ?? { material, meshes: [] };
+      batch.meshes.push({ m, matrix });
+      batches.set(key, batch);
+      if (m.body !== "dynamic") {
+        mesh.updateMatrixWorld(true);
+        solids.push(mesh);
+      }
+    } else {
+      scene.add(mesh);
+      if (!m.transparent && m.body !== "dynamic") solids.push(mesh);
+    }
   }
+  const tmpV = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  for (const batch of batches.values()) {
+    const first = batch.meshes[0];
+    if (first === undefined) continue;
+    if (batch.meshes.length === 1) {
+      const single = meshById.get(first.m.id);
+      if (single !== undefined) scene.add(single);
+      continue;
+    }
+    let vertexCount = 0;
+    let indexCount = 0;
+    for (const { m } of batch.meshes) {
+      vertexCount += m.positions.length / 3;
+      indexCount += m.indices.length;
+    }
+    const positions = new Float32Array(vertexCount * 3);
+    const normals = new Float32Array(vertexCount * 3);
+    const indices = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
+    let vBase = 0;
+    let iBase = 0;
+    for (const { m, matrix } of batch.meshes) {
+      tmpQuat.set(m.quaternion[0], m.quaternion[1], m.quaternion[2], m.quaternion[3]);
+      const n = m.positions.length / 3;
+      for (let v = 0; v < n; v++) {
+        tmpV.set(m.positions[v * 3] ?? 0, m.positions[v * 3 + 1] ?? 0, m.positions[v * 3 + 2] ?? 0).applyMatrix4(matrix);
+        positions[(vBase + v) * 3] = tmpV.x;
+        positions[(vBase + v) * 3 + 1] = tmpV.y;
+        positions[(vBase + v) * 3 + 2] = tmpV.z;
+        tmpV.set(m.normals[v * 3] ?? 0, m.normals[v * 3 + 1] ?? 0, m.normals[v * 3 + 2] ?? 0).applyQuaternion(tmpQuat);
+        normals[(vBase + v) * 3] = tmpV.x;
+        normals[(vBase + v) * 3 + 1] = tmpV.y;
+        normals[(vBase + v) * 3 + 2] = tmpV.z;
+      }
+      for (let i = 0; i < m.indices.length; i++) indices[iBase + i] = (m.indices[i] ?? 0) + vBase;
+      vBase += n;
+      iBase += m.indices.length;
+    }
+    const merged = track(new THREE.BufferGeometry());
+    merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    merged.setIndex(new THREE.BufferAttribute(indices, 1));
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, batch.material);
+    mesh.name = `merged:${first.m.id}+${batch.meshes.length - 1}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+  // Fit the far plane, fog and sun shadow to the world: the far plane ends just past the fog, so
+  // tiles hidden by fog are culled instead of drawn.
+  const worldSpan = Number.isFinite(worldMin.x) ? Math.max(worldMax.x - worldMin.x, worldMax.z - worldMin.z) : 60;
+  const fogFar = Math.min(210, Math.max(160, worldSpan * 1.25));
+  if (scene.fog instanceof THREE.Fog) {
+    scene.fog.near = Math.min(55, fogFar * 0.3);
+    scene.fog.far = fogFar;
+  }
+  camera.far = fogFar * 1.1;
+  camera.updateProjectionMatrix();
+  const worldHeight = Number.isFinite(worldMin.y) ? worldMax.y - worldMin.y : 20;
+  for (const fl of followLights) {
+    const cam = fl.light.shadow.camera;
+    const s = Math.min(28, Math.max(10, worldSpan / 2));
+    cam.left = -s;
+    cam.right = s;
+    cam.top = s;
+    cam.bottom = -s;
+    cam.far = Math.min(160, fl.offset.length() + worldHeight + s);
+    cam.updateProjectionMatrix();
+  }
+  /** Entities (enemies, pickups) farther than this from the camera are not drawn. */
+  const ENTITY_CULL_M = Math.min(fogFar, 90);
   const doorVisuals = new Map<string, DoorVisual>();
   for (const d of world.doors) {
     const mesh = meshById.get(d.nodeId);
@@ -386,7 +513,7 @@ export function mountGameView(rt: GameViewRuntime): GameViewHandle {
     enemyVisuals.set(e.id, { group, eye: eyeMat, hpFill, hpBar });
   }
 
-  const pickupVisuals = new Map<string, { group: ThreeNs.Group; base: HelperVec3 }>();
+  const pickupVisuals = new Map<string, { group: ThreeNs.Group; base: HelperVec3; cull: boolean }>();
   for (const p of world.pickups) {
     const group = new THREE.Group();
     if (p.item === "key") {
@@ -408,7 +535,8 @@ export function mountGameView(rt: GameViewRuntime): GameViewHandle {
     }
     group.position.set(p.position[0], p.position[1], p.position[2]);
     scene.add(group);
-    pickupVisuals.set(p.id, { group, base: p.position });
+    // Keys carry a point light: hiding them by distance would change the light count and recompile shaders.
+    pickupVisuals.set(p.id, { group, base: p.position, cull: p.item !== "key" });
   }
 
   const checkpointVisuals = new Map<string, ThreeNs.MeshStandardMaterial>();
@@ -729,7 +857,10 @@ export function mountGameView(rt: GameViewRuntime): GameViewHandle {
     for (const e of state.enemies) {
       const v = enemyVisuals.get(e.id);
       if (v === undefined) continue;
-      v.group.visible = e.mode !== "dead";
+      const ex = e.position[0] - camera.position.x;
+      const ez = e.position[2] - camera.position.z;
+      v.group.visible = e.mode !== "dead" && ex * ex + ez * ez <= ENTITY_CULL_M * ENTITY_CULL_M;
+      if (!v.group.visible) continue;
       v.group.position.set(e.position[0], e.position[1] + Math.sin(t * 2.2 + e.position[0]) * 0.06, e.position[2]);
       v.group.rotation.y = e.yaw;
       v.eye.emissiveIntensity = e.mode === "chase" ? 4 + Math.sin(t * 14) * 1.2 : 2.2;
@@ -743,7 +874,10 @@ export function mountGameView(rt: GameViewRuntime): GameViewHandle {
     for (const pk of state.pickups) {
       const v = pickupVisuals.get(pk.id);
       if (v === undefined) continue;
-      v.group.visible = pk.active && !pk.collected;
+      const px = pk.position[0] - camera.position.x;
+      const pz = pk.position[2] - camera.position.z;
+      v.group.visible = pk.active && !pk.collected && (!v.cull || px * px + pz * pz <= ENTITY_CULL_M * ENTITY_CULL_M);
+      if (!v.group.visible) continue;
       v.group.position.set(pk.position[0], pk.position[1] + Math.sin(t * 2.4 + pk.position[2]) * 0.15, pk.position[2]);
       v.group.rotation.y = t * 1.6;
     }

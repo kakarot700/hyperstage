@@ -5,8 +5,8 @@
  * HTML exporter and the Studio's Play Mode.
  */
 import * as THREE from "three";
-import { buildGameWorld, buildSceneMeshes, bodyKindOf, createGameSimulation, resolveScene } from "@hyperstage/core";
-import type { GameWorldData, LightNode, ResolvedScene, SceneAST } from "@hyperstage/core";
+import { buildGameWorld, buildSceneMeshes, bodyKindOf, createGameSimulation, rawMeshKey, resolveScene } from "@hyperstage/core";
+import type { GameWorldData, LightNode, ResolvedScene, SceneAST, TriangleMesh } from "@hyperstage/core";
 import { createSfxEngine } from "@hyperstage/audio";
 import { gameViewHelpers } from "./game/helpers.js";
 import type { GameCameraMode } from "./game/helpers.js";
@@ -40,12 +40,26 @@ export interface CreateGameViewOptions {
 
 /** Render data for every geometry node of a resolved scene (instances expanded, terrain/CSG meshed). */
 export function gameMeshesOf(resolved: ResolvedScene, segments = 32): GameViewMesh[] {
-  return buildSceneMeshes(resolved, { segments }).map((m) => ({
+  // v3.2: identical local meshes share one set of arrays, so the view builds one GPU geometry for them.
+  const shared = new Map<string, TriangleMesh[]>();
+  const dedupe = (local: TriangleMesh): TriangleMesh => {
+    const key = rawMeshKey(local.positions, local.indices);
+    const bucket = shared.get(key) ?? [];
+    for (const other of bucket) {
+      if (sameValues(other.positions, local.positions) && sameValues(other.normals, local.normals) && sameValues(other.indices, local.indices)) return other;
+    }
+    bucket.push(local);
+    shared.set(key, bucket);
+    return local;
+  };
+  return buildSceneMeshes(resolved, { segments }).map((m) => {
+    const local = dedupe(m.local);
+    return {
     id: m.id,
     body: bodyKindOf(m.node),
-    positions: m.local.positions,
-    normals: m.local.normals,
-    indices: m.local.indices,
+    positions: local.positions,
+    normals: local.normals,
+    indices: local.indices,
     position: m.center,
     quaternion: m.quaternion,
     color: m.material.color,
@@ -55,7 +69,14 @@ export function gameMeshesOf(resolved: ResolvedScene, segments = 32): GameViewMe
     emissive: m.material.emissive,
     emissiveIntensity: m.material.emissiveIntensity,
     transparent: m.material.transparent,
-  }));
+    };
+  });
+}
+
+function sameValues(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
 }
 
 /** Lights of the expanded, baked scene (prefab lights included, following their instances). */

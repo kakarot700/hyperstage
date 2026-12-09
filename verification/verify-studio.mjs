@@ -4,9 +4,10 @@
 // (SwiftShader WebGL), captures screenshots and fails on any console or page error.
 // Usage (from the repo root): node verification/verify-studio.mjs
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 const OUT = dirname(fileURLToPath(import.meta.url));
@@ -57,6 +58,36 @@ async function waitForServer(timeoutMs) {
   }
   throw new Error(`vite preview did not answer on ${URL} within ${timeoutMs} ms`);
 }
+
+// Pixel statistics of a canvas, from a screenshot of the element decoded in the page itself
+// (WebGL canvases without preserveDrawingBuffer cannot be read back directly).
+async function canvasStats(page, locator) {
+  const png = await locator.screenshot();
+  return page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const c = document.createElement("canvas");
+    c.width = bitmap.width;
+    c.height = bitmap.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    const colors = new Set();
+    let sum = 0;
+    let sumSq = 0;
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4 * 7) {
+      const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      sum += lum;
+      sumSq += lum * lum;
+      n += 1;
+      colors.add(((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3));
+    }
+    const mean = sum / n;
+    return { width: c.width, height: c.height, meanLum: Number(mean.toFixed(1)), stdLum: Number(Math.sqrt(Math.max(0, sumSq / n - mean * mean)).toFixed(1)), colors: colors.size };
+  }, png.toString("base64"));
+}
+const isNonBlank = (s) => s.width > 0 && s.stdLum > 8 && s.colors > 64 && s.meanLum > 12 && s.meanLum < 245;
 
 async function main() {
   note(`HyperStage Studio verification · ${new Date().toISOString()}`);
@@ -127,8 +158,8 @@ async function main() {
     shell.title.startsWith("HyperStage — ") &&
       JSON.stringify(shell.tabs) === JSON.stringify(["Media", "Edit", "Nodes", "Physics", "Deliver"]) &&
       shell.toggles.length === 5 &&
-      shell.version === "v3.1.0",
-    "Resolve shell: project title, 5 page tabs, 5 panel toggles, v3.1.0",
+      shell.version === "v3.2.0",
+    "Resolve shell: project title, 5 page tabs, 5 panel toggles, v3.2.0",
   );
   check(/^\d{2}:\d{2}:\d{2}:\d{2}$/.test(((await frameLabel()) ?? "").trim()), "viewer timecode reads HH:MM:SS:FF");
 
@@ -189,16 +220,18 @@ async function main() {
     { index: 5, title: "Rube Goldberg Marble Cascade", shot: null, scrub: null },
     { index: 6, title: "3D-Printable Planetary Gearset", shot: "preset6-gearset.png", scrub: null },
   ];
-  // Media page: the 7 presets as thumbnail clips plus a JSON import tile.
+  // Media page: the 8 presets as thumbnail clips plus a JSON import tile.
   await goToPage("media");
   const media = await page.evaluate(() => ({
     clips: document.querySelectorAll('[data-testid="media-page"] [data-testid^="preset-"]').length,
     thumbs: document.querySelectorAll('[data-testid="media-page"] .hs-clip-thumb svg rect').length,
     importTile: document.querySelector('[data-testid="import-json"]') !== null,
     p7: document.querySelector('[data-testid="preset-7"]')?.textContent ?? "",
+    p8: document.querySelector('[data-testid="preset-8"]')?.textContent ?? "",
   }));
   note(`media page: ${JSON.stringify({ ...media, thumbs: media.thumbs })}`);
-  check(media.clips === 7 && media.thumbs > 7 * 3 && media.importTile, "Media page renders 7 preset thumbnails and a JSON import");
+  check(media.clips === 8 && media.thumbs > 8 * 3 && media.importTile, "Media page renders 8 preset thumbnails and a JSON import");
+  check(media.p8.includes("Sky Archipelago"), "Media page lists preset 8 (Sky Archipelago)");
   await page.screenshot({ path: join(OUT, "resolve-media.png") });
   await goToPage("edit");
 
@@ -316,14 +349,22 @@ async function main() {
     const s = window.__hyperstageGame.getState();
     return { tick: s.tick, z: s.player.position[2] };
   });
-  await page.waitForTimeout(3500);
+  // Hold W for at least 3.5 s and until 60 sim ticks have run: under SwiftShader Play Mode renders
+  // ~3-6 fps and the sim's per-frame catch-up is capped, so a fixed 3.5 s window lands at 58-112 ticks.
+  const heldFrom = Date.now();
+  const ticked = await page
+    .waitForFunction((t) => (window.__hyperstageGame?.getState().tick ?? 0) >= t + 60, startState.tick, { timeout: 20000 })
+    .then(() => true)
+    .catch(() => false);
+  const heldMs = Date.now() - heldFrom;
+  if (heldMs < 3500) await page.waitForTimeout(3500 - heldMs);
   await page.keyboard.up("KeyW");
   const walked = await page.evaluate(() => {
     const s = window.__hyperstageGame.getState();
     return { tick: s.tick, z: s.player.position[2] };
   });
-  note(`preset7 W: tick ${startState.tick} -> ${walked.tick}, player z ${startState.z.toFixed(2)} -> ${walked.z.toFixed(2)}`);
-  check(walked.tick - startState.tick >= 60, "game sim ticks while playing (>= 60 ticks in 3.5 s)");
+  note(`preset7 W: tick ${startState.tick} -> ${walked.tick} (60 ticks after ${(heldMs / 1000).toFixed(1)} s), player z ${startState.z.toFixed(2)} -> ${walked.z.toFixed(2)}`);
+  check(ticked && walked.tick - startState.tick >= 60, "game sim ticks while playing (>= 60 ticks with W held, 20 s budget)");
   check(walked.z < startState.z - 1, "holding W walks the player toward the citadel");
   await page.keyboard.down("KeyE");
   await page.waitForTimeout(1500);
@@ -399,6 +440,79 @@ async function main() {
   await page.getByTestId("format-html").click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(OUT, "resolve-deliver.png") });
+
+  // Preset 8 (v3.2): Sky Archipelago, the generated big level. Edit view renders the instanced
+  // world; the Deliver page's in-browser .html export plays standalone. Both canvases must be non-blank.
+  const errorsBeforeP8 = consoleErrors.length + pageErrors.length;
+  await goToPage("media");
+  await page.getByTestId("preset-8").click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="page-edit"]')?.getAttribute("aria-selected") === "true", null, { timeout: 10000 });
+  await page.waitForFunction(
+    () => {
+      const editor = document.querySelector('[data-testid="scene-editor"]');
+      const value = editor instanceof HTMLTextAreaElement ? editor.value : (editor?.textContent ?? "");
+      return value.includes("Sky Archipelago");
+    },
+    null,
+    { timeout: 60000 },
+  );
+  // Preset 8 compiles to ~2000 solids: wait until the viewport holds them, then for its own lint verdict.
+  await page.waitForFunction(() => (window.__hyperstageStudio?.renderInfo().meshes ?? 0) > 300, null, { timeout: 180000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="lint-status"]')?.textContent?.trim() === "VALID", null, { timeout: 180000 });
+  await page.waitForTimeout(3000);
+  check(((await status())?.trim() ?? "") === "VALID", "preset 8 (Sky Archipelago) lints VALID");
+  const p8Info = await page.evaluate(() => window.__hyperstageStudio.renderInfo());
+  note(`preset8 edit render: ${JSON.stringify(p8Info)}`);
+  const p8EditCanvas = await canvasStats(page, page.getByTestId("viewport-canvas"));
+  note(`preset8 edit canvas: ${JSON.stringify(p8EditCanvas)}`);
+  check(isNonBlank(p8EditCanvas), "preset 8 edit viewport canvas is non-blank");
+  await page.screenshot({ path: join(OUT, "preset8-edit.png") });
+  check(consoleErrors.length + pageErrors.length === errorsBeforeP8, "zero console errors loading preset 8 in the Studio");
+
+  await goToPage("deliver");
+  await page.getByTestId("format-html").click();
+  const p8Name = (await page.getByTestId("deliver-filename").textContent()) ?? "";
+  check(p8Name === "sky-archipelago.html" && (await page.getByTestId("deliver-playable").isChecked()), "Deliver page offers the playable-game .html for preset 8");
+  const p8Html = join(tmpdir(), `hyperstage-verify-${process.pid}-sky-archipelago.html`);
+  {
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.getByTestId("export").click()]);
+    await download.saveAs(p8Html);
+    const bytes = statSync(p8Html).size;
+    note(`preset8 export: ${download.suggestedFilename()} ${(bytes / 1048576).toFixed(2)} MB`);
+    check(bytes < 6 * 1048576 && readFileSync(p8Html, "utf8").includes('id="hs-world-bin"'), "preset 8 .html export is under 6 MB with the packed world inlined");
+  }
+  {
+    const gameErrors = [];
+    const gamePage = await context.newPage();
+    gamePage.on("console", (m) => {
+      if (m.type() === "error") gameErrors.push(m.text());
+    });
+    gamePage.on("pageerror", (e) => gameErrors.push(String(e)));
+    await gamePage.goto(pathToFileURL(p8Html).href);
+    await gamePage.waitForFunction(() => document.body.dataset.ready === "true", null, { timeout: 120000 });
+    await gamePage.waitForFunction(() => window.__hyperstageGame !== undefined, null, { timeout: 60000 });
+    await gamePage.keyboard.down("KeyW");
+    await gamePage.waitForFunction(() => (window.__hyperstageGame?.getState().tick ?? 0) > 30, null, { timeout: 120000 });
+    await gamePage.waitForTimeout(2500);
+    await gamePage.keyboard.up("KeyW");
+    await gamePage.waitForTimeout(1500);
+    const p8Game = await gamePage.evaluate(() => {
+      const g = window.__hyperstageGame;
+      const s = g.getState();
+      const i = g.getInfo();
+      return { tick: s.tick, status: s.status, drawCalls: i.drawCalls, triangles: i.triangles, frames: i.frames, objective: i.hud.objective };
+    });
+    note(`preset8 exported game: ${JSON.stringify(p8Game)}`);
+    check(p8Game.tick > 30 && p8Game.status !== "lost", "preset 8 exported game runs its sim");
+    const gameCanvas = await canvasStats(gamePage, gamePage.locator("canvas").first());
+    note(`preset8 game canvas: ${JSON.stringify(gameCanvas)}`);
+    check(isNonBlank(gameCanvas), "preset 8 exported game canvas is non-blank");
+    await gamePage.screenshot({ path: join(OUT, "preset8-game.png") });
+    note(`preset8 game console errors (${gameErrors.length}): ${JSON.stringify(gameErrors)}`);
+    check(gameErrors.length === 0, "zero console errors in the preset 8 exported game");
+    await gamePage.close();
+    rmSync(p8Html, { force: true });
+  }
 
   await browser.close();
   browser = null;
