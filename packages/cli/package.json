@@ -26,12 +26,15 @@
   },
   "dependencies": {
     "@hyperstage/core": "workspace:*",
+    "@hyperstage/interop": "workspace:*",
     "@hyperstage/mcp-server": "workspace:*",
     "@hyperstage/spatial-linter": "workspace:*",
     "commander": "^14.0.0",
     "esbuild": "^0.25.12"
   },
   "devDependencies": {
-    "tsup": "^8.5.0"
+    "@types/ws": "^8.18.2",
+    "tsup": "^8.5.0",
+    "ws": "^8.23.1"
   }
 }

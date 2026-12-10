@@ -2,6 +2,8 @@ import { aabbClearance, bodyKindOf, exportGlb, exportStl, isGameScene, parseScen
 import type { SceneAST, Vec3 } from "@hyperstage/core";
 import { computeNavigation, findSpawnGoal, lintScene, simulateScene } from "@hyperstage/spatial-linter";
 import type { LintReport, SpatialDiagnostic } from "@hyperstage/spatial-linter";
+import { clipFromFrames, exportGltf, exportObj, exportUsda, fromBase64, gltfJsonText, importGltf } from "@hyperstage/interop";
+import type { GltfExportOptions, GltfImportResult } from "@hyperstage/interop";
 import { listExamples } from "./examples.js";
 import type { ExampleCategory, SceneExample } from "./examples.js";
 import { bytesToBase64, exportSceneHtml } from "./html-exporter.js";
@@ -231,4 +233,117 @@ export interface GetExamplesResult {
 export function getExamples(category?: ExampleCategory): GetExamplesResult {
   const examples = listExamples(category);
   return { category: category ?? null, count: examples.length, examples };
+}
+
+export const SCENE_FORMATS = ["glb", "gltf", "usda", "obj"] as const;
+export type SceneFormat = (typeof SCENE_FORMATS)[number];
+
+export const SCENE_FORMAT_MIME_TYPES: Readonly<Record<SceneFormat, string>> = {
+  glb: "model/gltf-binary",
+  gltf: "model/gltf+json",
+  usda: "model/vnd.usda",
+  obj: "model/obj",
+};
+
+export interface ExportSceneFormatResult {
+  [key: string]: unknown;
+  scene: string;
+  format: SceneFormat;
+  fileName: string;
+  mimeType: string;
+  /** glb is base64; gltf / usda / obj are UTF-8 text. */
+  encoding: "base64" | "utf8";
+  data: string;
+  bytes: number;
+  /** The .mtl library that goes next to an .obj. */
+  companion?: { fileName: string; mimeType: string; encoding: "utf8"; data: string };
+  stats: Record<string, number>;
+  /** What the format carries: which HyperStage data survives in it. */
+  carries: string[];
+}
+
+function fileSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene";
+}
+
+/**
+ * Exports a scene for engines and DCC tools: glTF 2.0 (.glb / .gltf with KHR_physics_rigid_bodies,
+ * KHR_implicit_shapes, KHR_lights_punctual and HS_hyperstage gameplay extras), USD text (.usda with
+ * UsdPhysics + UsdLux) or OBJ + MTL (geometry and materials only).
+ */
+export async function exportSceneFormat(sceneJson: string, format: SceneFormat, rolloutTicks?: number): Promise<ExportSceneFormatResult> {
+  const scene = parseSceneJson(sceneJson);
+  const slug = fileSlug(scene.name);
+  const encoder = new TextEncoder();
+  if (format === "glb" || format === "gltf") {
+    const options: GltfExportOptions = {};
+    if (rolloutTicks !== undefined) options.clips = [clipFromFrames("rollout", (await simulateScene(scene, rolloutTicks)).frames)];
+    const result = exportGltf(scene, options);
+    const text = format === "gltf" ? gltfJsonText(result) : undefined;
+    const data = text ?? bytesToBase64(result.glb);
+    return {
+      scene: scene.name,
+      format,
+      fileName: `${slug}.${format}`,
+      mimeType: SCENE_FORMAT_MIME_TYPES[format],
+      encoding: text === undefined ? "base64" : "utf8",
+      data,
+      bytes: text === undefined ? result.glb.length : encoder.encode(text).length,
+      stats: { ...result.stats },
+      carries: ["meshes", "PBR materials", "hierarchy + prefab instances", "lights", "cameras", "rigid bodies + colliders + physics materials", "joints", "triggers", "gameplay entities (extras.HS_hyperstage)", "door / rollout animations", "lossless re-import"],
+    };
+  }
+  if (format === "usda") {
+    const result = exportUsda(scene);
+    return {
+      scene: scene.name,
+      format,
+      fileName: `${slug}.usda`,
+      mimeType: SCENE_FORMAT_MIME_TYPES.usda,
+      encoding: "utf8",
+      data: result.text,
+      bytes: encoder.encode(result.text).length,
+      stats: { ...result.stats },
+      carries: ["meshes", "UsdPreviewSurface materials", "UsdPhysics rigid bodies, mass, colliders, physics materials", "UsdPhysics joints + drives", "UsdLux lights", "cameras", "authored scene as hyperstage:sceneJson"],
+    };
+  }
+  const mtlFileName = `${slug}.mtl`;
+  const result = exportObj(scene, { mtlFileName });
+  return {
+    scene: scene.name,
+    format,
+    fileName: `${slug}.obj`,
+    mimeType: SCENE_FORMAT_MIME_TYPES.obj,
+    encoding: "utf8",
+    data: result.obj,
+    bytes: encoder.encode(result.obj).length,
+    companion: { fileName: mtlFileName, mimeType: "model/mtl", encoding: "utf8", data: result.mtl },
+    stats: { ...result.stats },
+    carries: ["world-space meshes", "MTL materials (no physics, lights or gameplay: use glb or usda)"],
+  };
+}
+
+export interface ImportSceneFileResult {
+  [key: string]: unknown;
+  scene: SceneAST;
+  report: GltfImportResult["report"];
+  /** Lint summary of the imported scene (when requested). */
+  lint?: { valid: boolean; codes: string[]; errorCount: number; warningCount: number };
+}
+
+/** Imports a .glb (base64) or .gltf (UTF-8 JSON) file into a validated SceneAST. */
+export async function importSceneFile(data: string, encoding: "base64" | "utf8", fileName = "model.glb", lint = false): Promise<ImportSceneFileResult> {
+  const input = encoding === "base64" ? fromBase64(data) : data;
+  const result = importGltf(input, { sourceName: fileName });
+  const out: ImportSceneFileResult = { scene: result.scene, report: result.report };
+  if (lint) {
+    const report = await lintScene(result.scene);
+    out.lint = {
+      valid: report.valid,
+      codes: [...new Set(report.diagnostics.map((d) => d.code))],
+      errorCount: report.diagnostics.filter((d) => d.severity === "error").length,
+      warningCount: report.diagnostics.filter((d) => d.severity === "warning").length,
+    };
+  }
+  return out;
 }

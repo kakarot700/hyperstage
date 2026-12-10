@@ -1,0 +1,306 @@
+{
+  "name": "Playable Parkour Arena",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#08090A",
+  "nodes": [
+    {
+      "id": "start-pad",
+      "kind": "box",
+      "size": [
+        4,
+        1,
+        4
+      ],
+      "position": [
+        -8,
+        -0.5,
+        0
+      ],
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "platform-1",
+      "kind": "box",
+      "size": [
+        2.5,
+        0.4,
+        2.5
+      ],
+      "position": [
+        -3.25,
+        0.2,
+        0
+      ],
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "platform-2",
+      "kind": "box",
+      "size": [
+        2.5,
+        0.4,
+        2.5
+      ],
+      "position": [
+        0.25,
+        0.6000000000000001,
+        0.5
+      ],
+      "material": {
+        "color": "#22d3ee",
+        "roughness": 0.3,
+        "metalness": 0.3
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "platform-3",
+      "kind": "box",
+      "size": [
+        2.5,
+        0.4,
+        2.5
+      ],
+      "position": [
+        3.75,
+        1,
+        0
+      ],
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "platform-4",
+      "kind": "box",
+      "size": [
+        2.5,
+        0.4,
+        2.5
+      ],
+      "position": [
+        3.75,
+        1.4000000000000001,
+        -3.5
+      ],
+      "material": {
+        "color": "#22d3ee",
+        "roughness": 0.3,
+        "metalness": 0.3
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "platform-5",
+      "kind": "box",
+      "size": [
+        2.5,
+        0.4,
+        2.5
+      ],
+      "position": [
+        3.75,
+        1.8,
+        -7
+      ],
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "platform-6",
+      "kind": "box",
+      "size": [
+        2.5,
+        0.4,
+        2.5
+      ],
+      "position": [
+        0.25,
+        2.1999999999999997,
+        -7.5
+      ],
+      "material": {
+        "color": "#22d3ee",
+        "roughness": 0.3,
+        "metalness": 0.3
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "platform-7",
+      "kind": "box",
+      "size": [
+        2.5,
+        0.4,
+        2.5
+      ],
+      "position": [
+        -3.25,
+        2.5999999999999996,
+        -7
+      ],
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "goal-tower",
+      "kind": "box",
+      "size": [
+        3,
+        3.6,
+        3
+      ],
+      "position": [
+        -7,
+        1.4,
+        -7
+      ],
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "pillar-a",
+      "kind": "cylinder",
+      "radiusTop": 0.35,
+      "radiusBottom": 0.35,
+      "height": 1.2,
+      "snapTo": {
+        "target": "platform-4",
+        "face": "top",
+        "offset": [
+          0.8,
+          0,
+          0.8
+        ]
+      },
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "crate",
+      "kind": "box",
+      "size": [
+        0.6,
+        0.6,
+        0.6
+      ],
+      "snapTo": {
+        "target": "platform-6",
+        "face": "top",
+        "offset": [
+          0.7,
+          0,
+          -0.7
+        ]
+      },
+      "material": {
+        "color": "#f59e0b",
+        "roughness": 0.5,
+        "metalness": 0.1
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 1
+      }
+    },
+    {
+      "id": "spawn",
+      "kind": "spawn",
+      "position": [
+        -8,
+        0.1,
+        0
+      ]
+    },
+    {
+      "id": "goal",
+      "kind": "goal",
+      "position": [
+        -7,
+        4.2,
+        -7
+      ],
+      "radius": 0.8
+    },
+    {
+      "id": "arena-light",
+      "kind": "light",
+      "position": [
+        0,
+        16,
+        6
+      ],
+      "intensity": 2.4,
+      "castShadow": true
+    },
+    {
+      "id": "hero-cam",
+      "kind": "camera",
+      "position": [
+        10,
+        11,
+        12
+      ],
+      "target": [
+        -1,
+        1.5,
+        -3.5
+      ],
+      "fov": 50,
+      "isHero": true
+    }
+  ]
+}

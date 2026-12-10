@@ -11,6 +11,8 @@ export interface MediaPageProps {
   onLoadPreset: (index: number) => void;
   /** Loads imported JSON text into the DSL editor. */
   onImport: (text: string, fileName: string) => void;
+  /** Opens the .glb / .gltf import picker. */
+  onImportModel: () => void;
 }
 
 type Bin = "all" | "game" | "robotics" | "architecture" | "cad" | "other";
@@ -19,7 +21,7 @@ const THUMB_W = 192;
 const THUMB_H = 108;
 
 /** Media page: the presets as thumbnail clips in bins (Resolve's Media Pool), plus a JSON import. */
-export function MediaPage({ presetIndex, sceneName, onLoadPreset, onImport }: MediaPageProps) {
+export function MediaPage({ presetIndex, sceneName, onLoadPreset, onImport, onImportModel }: MediaPageProps) {
   const [bin, setBin] = useState<Bin>("all");
   const [selected, setSelected] = useState(presetIndex);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -71,6 +73,9 @@ export function MediaPage({ presetIndex, sceneName, onLoadPreset, onImport }: Me
           <span className="hs-spacer" />
           <button type="button" className="hs-btn hs-btn-sm" onClick={() => fileRef.current?.click()} data-testid="import-json">
             <Icon name="import" size={14} /> Import JSON…
+          </button>
+          <button type="button" className="hs-btn hs-btn-sm" onClick={onImportModel} data-testid="import-gltf">
+            <Icon name="import" size={14} /> Import .glb/.gltf…
           </button>
           <input
             ref={fileRef}

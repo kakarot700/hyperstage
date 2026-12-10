@@ -14,6 +14,7 @@ export default defineConfig({
     alias: [
       { find: /^three-root\/(.*)$/, replacement: `${dirname(threeBuild)}/$1` },
       { find: /^@hyperstage\/core$/, replacement: repo("packages/core/src/index.ts") },
+      { find: /^@hyperstage\/interop$/, replacement: repo("packages/interop/src/index.ts") },
       { find: /^@hyperstage\/spatial-linter$/, replacement: repo("packages/spatial-linter/src/index.ts") },
       { find: /^@hyperstage\/mcp-server\/html-exporter$/, replacement: repo("packages/mcp-server/src/html-exporter.ts") },
       { find: /^@hyperstage\/mcp-server\/game-view$/, replacement: repo("packages/mcp-server/src/game-view.ts") },

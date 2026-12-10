@@ -1,0 +1,440 @@
+{
+  "name": "CSG Villa",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#08090A",
+  "nodes": [
+    {
+      "id": "lawn",
+      "kind": "box",
+      "size": [
+        30,
+        0.5,
+        30
+      ],
+      "position": [
+        0,
+        -0.25,
+        0
+      ],
+      "material": {
+        "color": "#1f3a2a",
+        "roughness": 1,
+        "metalness": 0
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "plinth",
+      "kind": "box",
+      "size": [
+        11,
+        0.3,
+        9
+      ],
+      "snapTo": {
+        "target": "lawn",
+        "face": "top"
+      },
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-front",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "subtract",
+        "base": {
+          "kind": "csg",
+          "operation": "subtract",
+          "base": {
+            "kind": "box",
+            "size": [
+              10,
+              3.2,
+              0.3
+            ]
+          },
+          "tool": {
+            "kind": "box",
+            "size": [
+              1.6,
+              2.5,
+              0.7
+            ],
+            "position": [
+              0,
+              -0.35,
+              0
+            ]
+          }
+        },
+        "tool": {
+          "kind": "box",
+          "size": [
+            1.8,
+            1.3,
+            0.7
+          ],
+          "position": [
+            -3,
+            0.2,
+            0
+          ]
+        }
+      },
+      "tool": {
+        "kind": "box",
+        "size": [
+          1.8,
+          1.3,
+          0.7
+        ],
+        "position": [
+          3,
+          0.2,
+          0
+        ]
+      },
+      "snapTo": {
+        "target": "plinth",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          3.85
+        ]
+      },
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-back",
+      "kind": "box",
+      "size": [
+        10,
+        3.2,
+        0.3
+      ],
+      "snapTo": {
+        "target": "plinth",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          -3.85
+        ]
+      },
+      "material": "ceramic-white",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-west",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "subtract",
+        "base": {
+          "kind": "box",
+          "size": [
+            0.3,
+            3.2,
+            7.4
+          ]
+        },
+        "tool": {
+          "kind": "box",
+          "size": [
+            0.7,
+            1.3,
+            1.6
+          ],
+          "position": [
+            0,
+            0.2,
+            -1.4
+          ]
+        }
+      },
+      "tool": {
+        "kind": "box",
+        "size": [
+          0.7,
+          1.3,
+          1.6
+        ],
+        "position": [
+          0,
+          0.2,
+          1.4
+        ]
+      },
+      "snapTo": {
+        "target": "plinth",
+        "face": "top",
+        "offset": [
+          -4.85,
+          0,
+          0
+        ]
+      },
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-east",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "subtract",
+        "base": {
+          "kind": "box",
+          "size": [
+            0.3,
+            3.2,
+            7.4
+          ]
+        },
+        "tool": {
+          "kind": "box",
+          "size": [
+            0.7,
+            1.3,
+            1.6
+          ],
+          "position": [
+            0,
+            0.2,
+            -1.4
+          ]
+        }
+      },
+      "tool": {
+        "kind": "box",
+        "size": [
+          0.7,
+          1.3,
+          1.6
+        ],
+        "position": [
+          0,
+          0.2,
+          1.4
+        ]
+      },
+      "snapTo": {
+        "target": "plinth",
+        "face": "top",
+        "offset": [
+          4.85,
+          0,
+          0
+        ]
+      },
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "roof",
+      "kind": "box",
+      "size": [
+        10.8,
+        0.25,
+        8.8
+      ],
+      "snapTo": {
+        "target": "wall-back",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          3.85
+        ]
+      },
+      "material": "anodized-dark",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "glass-left",
+      "kind": "box",
+      "size": [
+        1.76,
+        1.26,
+        0.04
+      ],
+      "position": [
+        -3,
+        2.1,
+        3.85
+      ],
+      "material": "frosted-glass",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "glass-right",
+      "kind": "box",
+      "size": [
+        1.76,
+        1.26,
+        0.04
+      ],
+      "position": [
+        3,
+        2.1,
+        3.85
+      ],
+      "material": "frosted-glass",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "rug",
+      "kind": "box",
+      "size": [
+        4,
+        0.02,
+        3
+      ],
+      "snapTo": {
+        "target": "plinth",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          -0.5
+        ]
+      },
+      "material": "warm-oak",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "table",
+      "kind": "cylinder",
+      "radiusTop": 0.7,
+      "radiusBottom": 0.7,
+      "height": 0.06,
+      "position": [
+        0,
+        1.06,
+        -0.5
+      ],
+      "material": "warm-oak",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "table-leg",
+      "kind": "cylinder",
+      "radiusTop": 0.06,
+      "radiusBottom": 0.12,
+      "height": 0.71,
+      "snapTo": {
+        "target": "rug",
+        "face": "top"
+      },
+      "material": "brushed-metal",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "pendant",
+      "kind": "torus",
+      "radius": 0.45,
+      "tube": 0.04,
+      "position": [
+        0,
+        2.7,
+        -0.5
+      ],
+      "material": "emissive-amber",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "spawn",
+      "kind": "spawn",
+      "position": [
+        0,
+        0.1,
+        9
+      ]
+    },
+    {
+      "id": "goal",
+      "kind": "goal",
+      "position": [
+        0,
+        0.8,
+        -2.6
+      ],
+      "radius": 0.6
+    },
+    {
+      "id": "sun",
+      "kind": "light",
+      "position": [
+        -8,
+        14,
+        12
+      ],
+      "intensity": 1.8,
+      "castShadow": true
+    },
+    {
+      "id": "interior",
+      "kind": "light",
+      "position": [
+        0,
+        2.6,
+        -0.5
+      ],
+      "intensity": 0.45,
+      "color": "#ffd59a"
+    },
+    {
+      "id": "hero-cam",
+      "kind": "camera",
+      "position": [
+        9,
+        5,
+        17
+      ],
+      "target": [
+        0,
+        1.6,
+        3.85
+      ],
+      "fov": 50,
+      "isHero": true
+    }
+  ]
+}

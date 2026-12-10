@@ -1,0 +1,502 @@
+{
+  "name": "Broken Tower -> Auto-Fixed Castle",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#08090A",
+  "nodes": [
+    {
+      "id": "ground",
+      "kind": "box",
+      "size": [
+        20,
+        0.5,
+        20
+      ],
+      "position": [
+        0,
+        -0.25,
+        0
+      ],
+      "material": {
+        "color": "#1b1f27",
+        "roughness": 1,
+        "metalness": 0
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "tower-nw",
+      "kind": "cylinder",
+      "radiusTop": 1,
+      "radiusBottom": 1,
+      "height": 4,
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          -5,
+          0,
+          -5
+        ]
+      },
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "tower-ne",
+      "kind": "cylinder",
+      "radiusTop": 1,
+      "radiusBottom": 1,
+      "height": 4,
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          5,
+          0,
+          -5
+        ]
+      },
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "tower-sw",
+      "kind": "cylinder",
+      "radiusTop": 1,
+      "radiusBottom": 1,
+      "height": 4,
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          -5,
+          0,
+          5
+        ]
+      },
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "tower-se",
+      "kind": "cylinder",
+      "radiusTop": 1,
+      "radiusBottom": 1,
+      "height": 4,
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          5,
+          0,
+          5
+        ]
+      },
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-north",
+      "kind": "box",
+      "size": [
+        8,
+        2.5,
+        0.8
+      ],
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          -5
+        ]
+      },
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-south",
+      "kind": "box",
+      "size": [
+        8,
+        2.5,
+        0.8
+      ],
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          5
+        ]
+      },
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-west",
+      "kind": "box",
+      "size": [
+        0.8,
+        2.5,
+        8
+      ],
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          -5,
+          0,
+          0
+        ]
+      },
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "wall-east",
+      "kind": "box",
+      "size": [
+        0.8,
+        2.5,
+        8
+      ],
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          5,
+          0,
+          0
+        ]
+      },
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "gatehouse",
+      "kind": "box",
+      "size": [
+        3,
+        3,
+        2
+      ],
+      "position": [
+        0,
+        1.2,
+        7
+      ],
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "plinth",
+      "kind": "box",
+      "size": [
+        3,
+        0.5,
+        3
+      ],
+      "snapTo": {
+        "target": "ground",
+        "face": "top"
+      },
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "block-1",
+      "kind": "box",
+      "size": [
+        2,
+        1,
+        2
+      ],
+      "snapTo": {
+        "target": "plinth",
+        "face": "top"
+      },
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 4
+      }
+    },
+    {
+      "id": "block-2",
+      "kind": "box",
+      "size": [
+        2,
+        1,
+        2
+      ],
+      "position": [
+        0,
+        1.7,
+        0
+      ],
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 4
+      }
+    },
+    {
+      "id": "block-3",
+      "kind": "box",
+      "size": [
+        2,
+        1,
+        2
+      ],
+      "snapTo": {
+        "target": "block-2",
+        "face": "top"
+      },
+      "material": {
+        "color": "#8a8f98",
+        "roughness": 0.9,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 4
+      }
+    },
+    {
+      "id": "block-4",
+      "kind": "box",
+      "size": [
+        1.6,
+        0.8,
+        1.6
+      ],
+      "position": [
+        0,
+        5,
+        0
+      ],
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 2
+      }
+    },
+    {
+      "id": "merlon-a",
+      "kind": "box",
+      "size": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "snapTo": {
+        "target": "block-4",
+        "face": "top",
+        "offset": [
+          -0.6,
+          0,
+          -0.6
+        ]
+      },
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.2
+      }
+    },
+    {
+      "id": "merlon-b",
+      "kind": "box",
+      "size": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "snapTo": {
+        "target": "block-4",
+        "face": "top",
+        "offset": [
+          0.6,
+          0,
+          -0.6
+        ]
+      },
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.2
+      }
+    },
+    {
+      "id": "merlon-c",
+      "kind": "box",
+      "size": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "snapTo": {
+        "target": "block-4",
+        "face": "top",
+        "offset": [
+          -0.6,
+          0,
+          0.6
+        ]
+      },
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.2
+      }
+    },
+    {
+      "id": "merlon-d",
+      "kind": "box",
+      "size": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "snapTo": {
+        "target": "block-4",
+        "face": "top",
+        "offset": [
+          0.6,
+          0,
+          0.6
+        ]
+      },
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.2
+      }
+    },
+    {
+      "id": "sun",
+      "kind": "light",
+      "position": [
+        10,
+        18,
+        8
+      ],
+      "intensity": 2.4,
+      "color": "#ffffff",
+      "castShadow": true
+    },
+    {
+      "id": "hero-cam",
+      "kind": "camera",
+      "position": [
+        14,
+        10,
+        16
+      ],
+      "target": [
+        0,
+        4.5,
+        0
+      ],
+      "fov": 45,
+      "isHero": true
+    }
+  ]
+}

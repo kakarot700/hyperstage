@@ -198,7 +198,7 @@ describe("physics scopes", () => {
 
 describe("deliver queue", () => {
   it("names files and formats sizes", () => {
-    expect(DELIVER_FORMATS.map((f) => f.id)).toEqual(["html", "glb", "stl"]);
+    expect(DELIVER_FORMATS.map((f) => f.id)).toEqual(["html", "glb", "gltf", "usda", "obj", "stl"]);
     expect(sceneSlug("Chrono Citadel")).toBe("chrono-citadel");
     expect(sceneSlug("!!!")).toBe("scene");
     expect(deliverFileName("Chrono Citadel", "html", true, true)).toBe("chrono-citadel.html");

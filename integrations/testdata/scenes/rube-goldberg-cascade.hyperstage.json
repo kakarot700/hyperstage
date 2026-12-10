@@ -1,0 +1,307 @@
+{
+  "name": "Rube Goldberg Marble Cascade",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#08090A",
+  "nodes": [
+    {
+      "id": "floor",
+      "kind": "box",
+      "size": [
+        24,
+        0.5,
+        16
+      ],
+      "position": [
+        0,
+        -0.25,
+        0
+      ],
+      "material": {
+        "color": "#1b1f27",
+        "roughness": 1,
+        "metalness": 0
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "ramp-1",
+      "kind": "ramp",
+      "size": [
+        4.4,
+        0.2,
+        1.4
+      ],
+      "angleDeg": 16,
+      "position": [
+        0.6,
+        7.5,
+        0
+      ],
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "static",
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "bumper-1",
+      "kind": "box",
+      "size": [
+        0.2,
+        1.2,
+        1.4
+      ],
+      "position": [
+        -2.2923,
+        7.1897,
+        0
+      ],
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "ramp-2",
+      "kind": "ramp",
+      "size": [
+        4.4,
+        0.2,
+        1.4
+      ],
+      "angleDeg": -16,
+      "position": [
+        -0.6,
+        5.8,
+        0
+      ],
+      "material": {
+        "color": "#22d3ee",
+        "roughness": 0.3,
+        "metalness": 0.3
+      },
+      "physics": {
+        "body": "static",
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "bumper-2",
+      "kind": "box",
+      "size": [
+        0.2,
+        1.2,
+        1.4
+      ],
+      "position": [
+        2.2923,
+        5.4897,
+        0
+      ],
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "ramp-3",
+      "kind": "ramp",
+      "size": [
+        4.4,
+        0.2,
+        1.4
+      ],
+      "angleDeg": 16,
+      "position": [
+        0.6,
+        4.1,
+        0
+      ],
+      "material": {
+        "color": "#6366f1",
+        "roughness": 0.4,
+        "metalness": 0.2
+      },
+      "physics": {
+        "body": "static",
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "bumper-3",
+      "kind": "box",
+      "size": [
+        0.2,
+        1.2,
+        1.4
+      ],
+      "position": [
+        -2.2923,
+        3.7897,
+        0
+      ],
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "ramp-4",
+      "kind": "ramp",
+      "size": [
+        4.4,
+        0.2,
+        1.4
+      ],
+      "angleDeg": -16,
+      "position": [
+        -0.6,
+        2.4000000000000004,
+        0
+      ],
+      "material": {
+        "color": "#22d3ee",
+        "roughness": 0.3,
+        "metalness": 0.3
+      },
+      "physics": {
+        "body": "static",
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "bumper-4",
+      "kind": "box",
+      "size": [
+        0.2,
+        1.2,
+        1.4
+      ],
+      "position": [
+        2.2923,
+        2.0897,
+        0
+      ],
+      "material": {
+        "color": "#5b6170",
+        "roughness": 0.95,
+        "metalness": 0.05
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "marble-1",
+      "kind": "sphere",
+      "radius": 0.22,
+      "position": [
+        2.3379,
+        8.3323,
+        0
+      ],
+      "material": {
+        "color": "#f59e0b",
+        "roughness": 0.5,
+        "metalness": 0.1
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.5,
+        "restitution": 0.3,
+        "friction": 0.5
+      }
+    },
+    {
+      "id": "marble-2",
+      "kind": "sphere",
+      "radius": 0.22,
+      "position": [
+        1.8092,
+        8.1807,
+        0
+      ],
+      "material": {
+        "color": "#d4d8e0",
+        "roughness": 0.15,
+        "metalness": 0.9
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.5,
+        "restitution": 0.3,
+        "friction": 0.5
+      }
+    },
+    {
+      "id": "marble-3",
+      "kind": "sphere",
+      "radius": 0.22,
+      "position": [
+        1.2805,
+        8.0291,
+        0
+      ],
+      "material": {
+        "color": "#d4d8e0",
+        "roughness": 0.15,
+        "metalness": 0.9
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.5,
+        "restitution": 0.3,
+        "friction": 0.5
+      }
+    },
+    {
+      "id": "key-light",
+      "kind": "light",
+      "position": [
+        6,
+        14,
+        10
+      ],
+      "intensity": 2.2,
+      "castShadow": true
+    },
+    {
+      "id": "hero-cam",
+      "kind": "camera",
+      "position": [
+        3,
+        6,
+        18
+      ],
+      "target": [
+        0,
+        4,
+        0
+      ],
+      "fov": 50,
+      "isHero": true
+    }
+  ]
+}

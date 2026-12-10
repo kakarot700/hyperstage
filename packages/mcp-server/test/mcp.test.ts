@@ -98,20 +98,23 @@ afterAll(() => {
 });
 
 describe("hyperstage MCP server over stdio", () => {
-  it("lists exactly the 7 tools with input schemas", async () => {
+  it("lists exactly the 9 tools with input schemas", async () => {
     const response = await harness.request("tools/list", {});
     const tools = (response.result?.tools ?? []) as { name: string; inputSchema: { properties?: Record<string, unknown> } }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
       "hyperstage_compile_and_lint",
       "hyperstage_export_cad",
       "hyperstage_export_html",
+      "hyperstage_export_scene_format",
       "hyperstage_get_examples",
+      "hyperstage_import_scene_file",
       "hyperstage_inspect_bounds",
       "hyperstage_simulate_physics",
       "hyperstage_test_playability",
     ]);
     for (const tool of tools) {
       if (tool.name === "hyperstage_get_examples") expect(tool.inputSchema.properties?.category).toBeDefined();
+      else if (tool.name === "hyperstage_import_scene_file") expect(tool.inputSchema.properties?.data).toBeDefined();
       else expect(tool.inputSchema.properties?.sceneJson).toBeDefined();
     }
   });
@@ -132,6 +135,47 @@ describe("hyperstage MCP server over stdio", () => {
     const stlBytes = Buffer.from(st.data, "base64");
     expect(stlBytes.length).toBe(84 + 50 * st.triangles);
     expect(stlBytes.readUInt32LE(80)).toBe(st.triangles);
+  });
+
+  it("hyperstage_export_scene_format writes glb / gltf / usda / obj and hyperstage_import_scene_file reads them back", async () => {
+    const glb = await harness.callTool("hyperstage_export_scene_format", { sceneJson: parkourJson, format: "glb" });
+    expect(glb.isError).toBeFalsy();
+    const g = glb.structuredContent as { format: string; mimeType: string; encoding: string; data: string; bytes: number; fileName: string; stats: { rigidBodies: number; colliders: number } };
+    expect(g).toMatchObject({ format: "glb", mimeType: "model/gltf-binary", encoding: "base64" });
+    expect(g.fileName).toMatch(/^[a-z0-9-]+\.glb$/);
+    const bytes = new Uint8Array(Buffer.from(g.data, "base64"));
+    expect(bytes.length).toBe(g.bytes);
+    const json = parseGlb(bytes).json as { extensionsUsed: string[] };
+    expect(json.extensionsUsed).toContain("KHR_physics_rigid_bodies");
+    expect(g.stats.colliders).toBeGreaterThan(0);
+
+    const back = await harness.callTool("hyperstage_import_scene_file", { data: g.data, encoding: "base64", fileName: g.fileName, lint: true });
+    expect(back.isError).toBeFalsy();
+    const imported = back.structuredContent as { scene: unknown; report: { mode: string; edited: string[] }; lint: { valid: boolean } };
+    expect(imported.report.mode).toBe("hyperstage");
+    expect(imported.report.edited).toEqual([]);
+    expect(imported.scene).toEqual(JSON.parse(parkourJson));
+    expect(typeof imported.lint.valid).toBe("boolean");
+
+    const gltf = await harness.callTool("hyperstage_export_scene_format", { sceneJson: brokenJson, format: "gltf", rolloutTicks: 20 });
+    const t = gltf.structuredContent as { encoding: string; data: string; stats: { animations: number } };
+    expect(t.encoding).toBe("utf8");
+    expect(t.stats.animations).toBeGreaterThanOrEqual(1);
+    const fromText = await harness.callTool("hyperstage_import_scene_file", { data: t.data, encoding: "utf8", fileName: "broken.gltf" });
+    expect((fromText.structuredContent as { scene: unknown }).scene).toEqual(JSON.parse(brokenJson));
+
+    const usda = await harness.callTool("hyperstage_export_scene_format", { sceneJson: parkourJson, format: "usda" });
+    const u = usda.structuredContent as { data: string; mimeType: string };
+    expect(u.data.startsWith("#usda 1.0")).toBe(true);
+    expect(u.mimeType).toBe("model/vnd.usda");
+    const obj = await harness.callTool("hyperstage_export_scene_format", { sceneJson: parkourJson, format: "obj" });
+    const o = obj.structuredContent as { data: string; companion: { fileName: string; data: string } };
+    expect(o.data).toContain(`mtllib ${o.companion.fileName}`);
+    expect(o.companion.data).toContain("newmtl ");
+
+    const bad = await harness.callTool("hyperstage_import_scene_file", { data: "bm90IGEgZ2xi", encoding: "base64" });
+    expect(bad.isError).toBe(true);
+    expect(JSON.parse(bad.content[0]?.text ?? "{}").error).toBe("GltfImportError");
   });
 
   it("hyperstage_get_examples filters by category and every example lints clean", async () => {

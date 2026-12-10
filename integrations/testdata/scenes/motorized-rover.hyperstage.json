@@ -1,0 +1,420 @@
+{
+  "name": "Motorized Rover & Drawbridge",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#08090A",
+  "nodes": [
+    {
+      "id": "near-bank",
+      "kind": "box",
+      "size": [
+        8,
+        0.5,
+        10
+      ],
+      "position": [
+        0,
+        -0.25,
+        1
+      ],
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "far-bank",
+      "kind": "box",
+      "size": [
+        8,
+        0.5,
+        6
+      ],
+      "position": [
+        0,
+        -0.25,
+        -10
+      ],
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "moat-floor",
+      "kind": "box",
+      "size": [
+        8,
+        0.5,
+        3
+      ],
+      "position": [
+        0,
+        -1.75,
+        -5.5
+      ],
+      "material": {
+        "color": "#0b3a4a",
+        "roughness": 0.15,
+        "metalness": 0.1
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "tower-left",
+      "kind": "box",
+      "size": [
+        0.8,
+        3.2,
+        0.8
+      ],
+      "snapTo": {
+        "target": "far-bank",
+        "face": "top",
+        "offset": [
+          -2.4,
+          0,
+          2.6
+        ]
+      },
+      "material": "anodized-dark",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "tower-right",
+      "kind": "box",
+      "size": [
+        0.8,
+        3.2,
+        0.8
+      ],
+      "snapTo": {
+        "target": "far-bank",
+        "face": "top",
+        "offset": [
+          2.4,
+          0,
+          2.6
+        ]
+      },
+      "material": "anodized-dark",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "beacon-left",
+      "kind": "sphere",
+      "radius": 0.2,
+      "snapTo": {
+        "target": "tower-left",
+        "face": "top"
+      },
+      "material": "emissive-amber",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "beacon-right",
+      "kind": "sphere",
+      "radius": 0.2,
+      "snapTo": {
+        "target": "tower-right",
+        "face": "top"
+      },
+      "material": "emissive-amber",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "drawbridge",
+      "kind": "box",
+      "size": [
+        3,
+        3,
+        0.2
+      ],
+      "position": [
+        0,
+        1.501,
+        -7.1
+      ],
+      "material": "warm-oak",
+      "physics": {
+        "body": "dynamic",
+        "mass": 8,
+        "friction": 0.9
+      }
+    },
+    {
+      "id": "pressure-plate",
+      "kind": "box",
+      "size": [
+        2.4,
+        0.04,
+        1.2
+      ],
+      "snapTo": {
+        "target": "near-bank",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          -1.6
+        ]
+      },
+      "material": "emissive-cyan",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "chassis",
+      "kind": "box",
+      "size": [
+        1,
+        0.3,
+        1.4
+      ],
+      "position": [
+        0,
+        0.5,
+        1.5
+      ],
+      "material": "anodized-dark",
+      "physics": {
+        "body": "dynamic",
+        "mass": 6
+      }
+    },
+    {
+      "id": "wheel-left",
+      "kind": "cylinder",
+      "radiusTop": 0.35,
+      "radiusBottom": 0.35,
+      "height": 0.15,
+      "position": [
+        -0.6,
+        0.35,
+        1.5
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        90
+      ],
+      "material": "brushed-metal",
+      "physics": {
+        "body": "dynamic",
+        "mass": 1,
+        "friction": 1.2
+      }
+    },
+    {
+      "id": "wheel-right",
+      "kind": "cylinder",
+      "radiusTop": 0.35,
+      "radiusBottom": 0.35,
+      "height": 0.15,
+      "position": [
+        0.6,
+        0.35,
+        1.5
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        90
+      ],
+      "material": "brushed-metal",
+      "physics": {
+        "body": "dynamic",
+        "mass": 1,
+        "friction": 1.2
+      }
+    },
+    {
+      "id": "caster",
+      "kind": "sphere",
+      "radius": 0.1,
+      "position": [
+        0,
+        0.1,
+        2.05
+      ],
+      "material": "ceramic-white",
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.2,
+        "friction": 0.1
+      }
+    },
+    {
+      "id": "mast",
+      "kind": "capsule",
+      "radius": 0.06,
+      "height": 0.5,
+      "position": [
+        0,
+        0.9,
+        1.8
+      ],
+      "material": "emissive-cyan",
+      "physics": {
+        "body": "dynamic",
+        "mass": 0.2
+      }
+    },
+    {
+      "id": "sun",
+      "kind": "light",
+      "position": [
+        6,
+        12,
+        6
+      ],
+      "intensity": 2.4,
+      "castShadow": true
+    },
+    {
+      "id": "hero-cam",
+      "kind": "camera",
+      "position": [
+        9,
+        6,
+        6
+      ],
+      "target": [
+        0,
+        0.8,
+        -1.5
+      ],
+      "fov": 50,
+      "isHero": true
+    }
+  ],
+  "joints": [
+    {
+      "id": "axle-left",
+      "type": "revolute",
+      "bodyA": "chassis",
+      "bodyB": "wheel-left",
+      "anchorA": [
+        -0.6,
+        -0.15,
+        0
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "motorVelocity": -5,
+      "motorMaxForce": 40
+    },
+    {
+      "id": "axle-right",
+      "type": "revolute",
+      "bodyA": "chassis",
+      "bodyB": "wheel-right",
+      "anchorA": [
+        0.6,
+        -0.15,
+        0
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "motorVelocity": -5,
+      "motorMaxForce": 40
+    },
+    {
+      "id": "caster-mount",
+      "type": "spherical",
+      "bodyA": "chassis",
+      "bodyB": "caster",
+      "anchorA": [
+        0,
+        -0.4,
+        0.55
+      ],
+      "anchorB": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "mast-mount",
+      "type": "fixed",
+      "bodyA": "chassis",
+      "bodyB": "mast",
+      "anchorA": [
+        0,
+        0.15,
+        0.3
+      ],
+      "anchorB": [
+        0,
+        -0.25,
+        0
+      ]
+    },
+    {
+      "id": "bridge-hinge",
+      "type": "revolute",
+      "bodyA": "far-bank",
+      "bodyB": "drawbridge",
+      "anchorA": [
+        0,
+        0.25,
+        3
+      ],
+      "anchorB": [
+        0,
+        -1.501,
+        0.1
+      ],
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limitsDeg": [
+        0,
+        90
+      ],
+      "motorVelocity": 1.6,
+      "motorMaxForce": 400
+    }
+  ],
+  "triggers": [
+    {
+      "id": "plate-lowers-bridge",
+      "onEnterNodeId": "pressure-plate",
+      "action": "enable_motor",
+      "targetId": "bridge-hinge"
+    }
+  ]
+}

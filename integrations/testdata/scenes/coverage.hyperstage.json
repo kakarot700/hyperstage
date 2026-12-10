@@ -1,0 +1,689 @@
+{
+  "name": "Integration Coverage",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#87a8d0",
+  "nodes": [
+    {
+      "id": "ground",
+      "position": [
+        0,
+        -0.5,
+        0
+      ],
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static",
+        "friction": 0.8
+      },
+      "kind": "box",
+      "size": [
+        40,
+        1,
+        40
+      ]
+    },
+    {
+      "id": "crate",
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "align": "min",
+        "offset": [
+          1,
+          0,
+          2
+        ]
+      },
+      "material": "warm-oak",
+      "physics": {
+        "body": "dynamic",
+        "mass": 12,
+        "restitution": 0.2,
+        "friction": 0.6
+      },
+      "kind": "box",
+      "size": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": "ball",
+      "snapTo": {
+        "target": "crate",
+        "face": "top"
+      },
+      "material": {
+        "color": "#e11d48",
+        "metalness": 0.2,
+        "roughness": 0.3
+      },
+      "physics": {
+        "body": "dynamic",
+        "mass": 2
+      },
+      "kind": "sphere",
+      "radius": 0.4
+    },
+    {
+      "id": "post",
+      "rotationDeg": [
+        0,
+        30,
+        0
+      ],
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "align": "max"
+      },
+      "material": "brushed-metal",
+      "kind": "cylinder",
+      "radiusTop": 0.2,
+      "radiusBottom": 0.3,
+      "height": 3
+    },
+    {
+      "id": "ramp",
+      "position": [
+        -6,
+        2,
+        4
+      ],
+      "rotationDeg": [
+        0,
+        45,
+        0
+      ],
+      "material": "anodized-dark",
+      "physics": {
+        "body": "static",
+        "friction": 0.3
+      },
+      "kind": "ramp",
+      "size": [
+        6,
+        0.4,
+        3
+      ],
+      "angleDeg": 18
+    },
+    {
+      "id": "pill",
+      "position": [
+        3,
+        0.3,
+        -3
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        90
+      ],
+      "physics": {
+        "body": "dynamic",
+        "mass": 4,
+        "allowTip": true
+      },
+      "kind": "capsule",
+      "radius": 0.3,
+      "height": 1.4
+    },
+    {
+      "id": "ring",
+      "position": [
+        -3,
+        2,
+        -5
+      ],
+      "rotationDeg": [
+        90,
+        0,
+        0
+      ],
+      "material": {
+        "color": "#22d3ee",
+        "emissive": "#22d3ee",
+        "emissiveIntensity": 3
+      },
+      "kind": "torus",
+      "radius": 1,
+      "tube": 0.15
+    },
+    {
+      "id": "statue",
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          -8,
+          0,
+          -8
+        ]
+      },
+      "kind": "gltf",
+      "url": "models/statue.glb",
+      "scale": [
+        1.5,
+        1.5,
+        1.5
+      ],
+      "fallbackSize": [
+        1,
+        2,
+        1
+      ]
+    },
+    {
+      "id": "arch",
+      "position": [
+        8,
+        1.5,
+        -6
+      ],
+      "material": "ceramic-white",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "box",
+        "size": [
+          4,
+          3,
+          1
+        ]
+      },
+      "tool": {
+        "position": [
+          0,
+          -0.5,
+          0
+        ],
+        "rotationDeg": [
+          90,
+          0,
+          0
+        ],
+        "kind": "cylinder",
+        "radiusTop": 1,
+        "radiusBottom": 1,
+        "height": 2
+      }
+    },
+    {
+      "id": "hills",
+      "position": [
+        0,
+        -1.5,
+        -30
+      ],
+      "kind": "terrain",
+      "size": [
+        20,
+        3,
+        20
+      ],
+      "seed": 1234,
+      "roughness": 0.55,
+      "resolution": 16
+    },
+    {
+      "id": "frame",
+      "position": [
+        10,
+        2,
+        6
+      ],
+      "physics": {
+        "body": "static"
+      },
+      "kind": "box",
+      "size": [
+        0.4,
+        4,
+        0.4
+      ]
+    },
+    {
+      "id": "door-panel",
+      "position": [
+        11.2,
+        1.5,
+        6
+      ],
+      "material": "warm-oak",
+      "physics": {
+        "body": "kinematic"
+      },
+      "kind": "box",
+      "size": [
+        2,
+        3,
+        0.2
+      ]
+    },
+    {
+      "id": "slider",
+      "position": [
+        0,
+        3,
+        10
+      ],
+      "physics": {
+        "body": "dynamic",
+        "mass": 3
+      },
+      "kind": "box",
+      "size": [
+        1,
+        0.5,
+        1
+      ]
+    },
+    {
+      "id": "rail",
+      "position": [
+        0,
+        2.6,
+        10
+      ],
+      "physics": {
+        "body": "static"
+      },
+      "kind": "box",
+      "size": [
+        8,
+        0.2,
+        0.4
+      ]
+    },
+    {
+      "id": "bob",
+      "position": [
+        4,
+        6,
+        10
+      ],
+      "physics": {
+        "body": "dynamic",
+        "mass": 1
+      },
+      "kind": "sphere",
+      "radius": 0.3
+    },
+    {
+      "id": "beam",
+      "position": [
+        4,
+        8,
+        10
+      ],
+      "physics": {
+        "body": "static"
+      },
+      "kind": "box",
+      "size": [
+        0.3,
+        0.3,
+        0.3
+      ]
+    },
+    {
+      "id": "plate",
+      "position": [
+        -10,
+        0.05,
+        0
+      ],
+      "material": "emissive-amber",
+      "kind": "box",
+      "size": [
+        2,
+        0.1,
+        2
+      ]
+    },
+    {
+      "kind": "instance",
+      "id": "tower-a",
+      "prefab": "tower",
+      "position": [
+        12,
+        0,
+        -12
+      ],
+      "rotationDeg": [
+        0,
+        90,
+        0
+      ],
+      "overrides": {
+        "top": {
+          "material": "emissive-cyan"
+        }
+      }
+    },
+    {
+      "kind": "instance",
+      "id": "tower-b",
+      "prefab": "tower",
+      "snapTo": {
+        "target": "ground",
+        "face": "top",
+        "offset": [
+          -12,
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "kind": "light",
+      "id": "sun",
+      "position": [
+        5,
+        20,
+        5
+      ],
+      "intensity": 900,
+      "color": "#fff4e0",
+      "castShadow": true
+    },
+    {
+      "kind": "camera",
+      "id": "hero-cam",
+      "position": [
+        18,
+        12,
+        18
+      ],
+      "target": [
+        0,
+        1,
+        0
+      ],
+      "fov": 55,
+      "isHero": true
+    },
+    {
+      "kind": "spawn",
+      "id": "spawn",
+      "position": [
+        0,
+        1,
+        6
+      ]
+    },
+    {
+      "kind": "goal",
+      "id": "goal",
+      "position": [
+        -12,
+        1,
+        -12
+      ],
+      "radius": 1.5,
+      "requiredKeys": 1
+    }
+  ],
+  "joints": [
+    {
+      "id": "door-hinge",
+      "bodyA": "frame",
+      "bodyB": "door-panel",
+      "anchorA": [
+        0.2,
+        -0.5,
+        0
+      ],
+      "anchorB": [
+        -1,
+        0,
+        0
+      ],
+      "type": "revolute",
+      "axis": [
+        0,
+        1,
+        0
+      ],
+      "limitsDeg": [
+        0,
+        110
+      ],
+      "motorVelocity": 1.5,
+      "motorMaxForce": 80
+    },
+    {
+      "id": "slide",
+      "bodyA": "rail",
+      "bodyB": "slider",
+      "anchorA": [
+        0,
+        0.15,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.25,
+        0
+      ],
+      "type": "prismatic",
+      "axis": [
+        1,
+        0,
+        0
+      ],
+      "limits": [
+        -3,
+        3
+      ],
+      "motorVelocity": 0.5,
+      "motorMaxForce": 40
+    },
+    {
+      "id": "pendulum",
+      "bodyA": "beam",
+      "bodyB": "bob",
+      "anchorA": [
+        0,
+        0,
+        0
+      ],
+      "anchorB": [
+        0,
+        2,
+        0
+      ],
+      "type": "spherical"
+    },
+    {
+      "id": "weld",
+      "bodyA": "crate",
+      "bodyB": "ball",
+      "anchorA": [
+        0,
+        0.5,
+        0
+      ],
+      "anchorB": [
+        0,
+        -0.4,
+        0
+      ],
+      "type": "fixed"
+    }
+  ],
+  "triggers": [
+    {
+      "id": "t-door",
+      "onEnterNodeId": "plate",
+      "action": "enable_motor",
+      "targetId": "door-hinge",
+      "value": 2
+    },
+    {
+      "id": "t-goal",
+      "onEnterNodeId": "plate",
+      "action": "unlock_goal",
+      "targetId": "goal"
+    },
+    {
+      "id": "t-kick",
+      "onEnterNodeId": "plate",
+      "action": "impulse",
+      "targetId": "pill",
+      "value": [
+        0,
+        5,
+        0
+      ]
+    }
+  ],
+  "prefabs": {
+    "tower": [
+      {
+        "id": "base",
+        "position": [
+          0,
+          2,
+          0
+        ],
+        "material": "matte-concrete",
+        "physics": {
+          "body": "static"
+        },
+        "kind": "box",
+        "size": [
+          2,
+          4,
+          2
+        ]
+      },
+      {
+        "id": "top",
+        "snapTo": {
+          "target": "base",
+          "face": "top"
+        },
+        "kind": "box",
+        "size": [
+          2.4,
+          0.5,
+          2.4
+        ]
+      },
+      {
+        "kind": "light",
+        "id": "beacon",
+        "position": [
+          0,
+          5,
+          0
+        ],
+        "intensity": 40,
+        "color": "#ffcc66"
+      }
+    ]
+  },
+  "player": {
+    "spawnId": "spawn",
+    "speed": 6,
+    "jumpImpulse": 5,
+    "maxHp": 100,
+    "cameraMode": "third-person",
+    "weapon": {
+      "cooldownMs": 300,
+      "damage": 10,
+      "projectileSpeed": 30
+    }
+  },
+  "entities": [
+    {
+      "kind": "enemy",
+      "id": "grunt",
+      "position": [
+        5,
+        0.5,
+        -5
+      ],
+      "behavior": "patrol",
+      "patrolRadius": 4,
+      "aggroRadius": 8,
+      "speed": 2,
+      "maxHp": 30,
+      "damage": 10,
+      "dropItemId": "key-1"
+    },
+    {
+      "kind": "pickup",
+      "id": "key-1",
+      "position": [
+        5,
+        0.5,
+        -5
+      ],
+      "item": "key"
+    },
+    {
+      "kind": "pickup",
+      "id": "coin-1",
+      "position": [
+        2,
+        0.6,
+        2
+      ],
+      "item": "coin",
+      "value": 5
+    },
+    {
+      "kind": "checkpoint",
+      "id": "cp-1",
+      "position": [
+        0,
+        0.5,
+        0
+      ],
+      "radius": 2
+    },
+    {
+      "kind": "hazard",
+      "id": "lava",
+      "position": [
+        -4,
+        0.1,
+        -10
+      ],
+      "size": [
+        3,
+        0.2,
+        3
+      ],
+      "damagePerSecond": 25
+    },
+    {
+      "kind": "door",
+      "id": "vault-door",
+      "nodeId": "door-panel",
+      "requiredKeys": 1,
+      "hinge": {
+        "pivot": [
+          10.2,
+          1.5,
+          6
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "angleDeg": -90
+      },
+      "openSeconds": 1.2
+    }
+  ]
+}

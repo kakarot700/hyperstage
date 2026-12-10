@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnchorCycleError, AnchorTargetError, PRESETS, SceneValidationError, exportGlb, exportStl, parseScene, resolveScene } from "@hyperstage/core";
+import { AnchorCycleError, AnchorTargetError, PRESETS, SceneValidationError, parseScene, resolveScene } from "@hyperstage/core";
 import type { ResolvedScene, SceneAST } from "@hyperstage/core";
 import { autoFixScene, lintScene } from "@hyperstage/spatial-linter";
 import type { AppliedFix, AutoFixResult, LintReport, SpatialDiagnostic } from "@hyperstage/spatial-linter";
@@ -25,8 +25,8 @@ import { isMacPlatform, isTypingTarget } from "./lib/commands";
 import type { Command } from "./lib/commands";
 import { applySuggestedFix, computeFixGhost } from "./lib/fixPreview";
 import { playButtonLabel, playHint, playModeOf } from "./lib/playMode";
-import { enqueueJob, formatBytes, sceneForHtml, updateJob } from "./lib/deliver";
-import type { DeliverFormat, RenderJob } from "./lib/deliver";
+import { MODEL_IMPORT_ACCEPT, enqueueJob, formatBytes, importModelFile, renderModelFiles, sceneForHtml, updateJob } from "./lib/deliver";
+import type { DeliverFile, DeliverFormat, RenderJob } from "./lib/deliver";
 import { DEFAULT_PAGE, DEFAULT_PANELS, PAGES, PANEL_TOGGLES, editColumns, pageForShortcut } from "./lib/pages";
 import type { PanelId, PanelState, StudioPage } from "./lib/pages";
 import { presetLabel, presetPositionForKey } from "./lib/presetTabs";
@@ -181,6 +181,25 @@ export function App() {
     setText(formatScene(preset.scene));
   }, []);
 
+  const modelInput = useRef<HTMLInputElement | null>(null);
+  /** Import .glb / .gltf: converts the file to a scene and loads it into the editor. */
+  const importModel = useCallback(async (file: File) => {
+    try {
+      const { scene, summary, report } = importModelFile(file.name, new Uint8Array(await file.arrayBuffer()));
+      setText(formatScene(scene));
+      setApplied([]);
+      setSelectedId(null);
+      setPlaying(false);
+      setWalkMode(false);
+      setPreviewing(null);
+      setPresetKey((k) => k + 1);
+      setPage((p) => (p === "media" ? "edit" : p));
+      setToast(`Imported ${summary}${report.warnings.length > 0 ? ` · ${report.warnings.length} warning(s)` : ""}`);
+    } catch (e) {
+      setToast(`Import failed — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, []);
+
   const acceptFixed = useCallback((result: AutoFixResult, animate: boolean) => {
     const resolved = resolveScene(result.scene);
     skipNextCompile.current = true;
@@ -250,30 +269,38 @@ export function App() {
   const renderOutput = useCallback(
     async (format: DeliverFormat, playable: boolean, fileName: string): Promise<{ bytes: number; summary: string }> => {
       if (compiled === null) throw new Error("No compiled scene to render");
-      let blob: Blob;
+      let files: DeliverFile[];
       let summary: string;
       if (format === "html") {
         const three = await loadThreeSources();
         const scene = sceneForHtml(compiled.scene, playable);
         const html = exportSceneHtml({ scene, frames: compiled.report.frames, navPath: compiled.report.navPath, title: compiled.scene.name, three });
-        blob = new Blob([html], { type: "text/html" });
-        summary = `${formatBytes(blob.size)} standalone HTML`;
+        files = [{ name: fileName, mime: "text/html", data: html }];
+        summary = `${formatBytes(new Blob([html]).size)} standalone HTML`;
       } else {
-        const result = format === "glb" ? exportGlb(compiled.scene) : exportStl(compiled.scene);
-        const bytes = new Uint8Array(result.bytes.length);
-        bytes.set(result.bytes);
-        blob = new Blob([bytes.buffer], { type: format === "glb" ? "model/gltf-binary" : "model/stl" });
-        summary = `${formatBytes(blob.size)} .${format} (${result.stats.triangles} triangles)`;
+        ({ files, summary } = renderModelFiles(compiled.scene, format, fileName));
       }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-      return { bytes: blob.size, summary };
+      let total = 0;
+      for (const file of files) {
+        let part: BlobPart;
+        if (typeof file.data === "string") part = file.data;
+        else {
+          const copy = new Uint8Array(file.data.length);
+          copy.set(file.data);
+          part = copy.buffer;
+        }
+        const blob = new Blob([part], { type: file.mime });
+        total += blob.size;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = file.name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+      return { bytes: total, summary };
     },
     [compiled],
   );
@@ -551,6 +578,21 @@ export function App() {
           {busy && <span className="hs-busy-dot" title="Compiling" />}
         </div>
         <div className="hs-topbar-right">
+          <button type="button" className="hs-btn hs-btn-ghost" onClick={() => modelInput.current?.click()} data-testid="import-model" title="Import a glTF 2.0 file (.glb / .gltf) as a scene">
+            <Icon name="import" size={14} /> Import .glb/.gltf
+          </button>
+          <input
+            ref={modelInput}
+            type="file"
+            accept={MODEL_IMPORT_ACCEPT}
+            hidden
+            data-testid="import-model-file"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file !== undefined) void importModel(file);
+              e.target.value = "";
+            }}
+          />
           <button type="button" className="hs-btn hs-btn-ghost" onClick={() => setByokOpen(true)} data-testid="ai-generate">
             <Icon name="spark" size={14} /> AI Generate
           </button>
@@ -741,6 +783,7 @@ export function App() {
             presetIndex={presetIndex}
             sceneName={sceneName}
             onLoadPreset={loadPreset}
+            onImportModel={() => modelInput.current?.click()}
             onImport={(json, fileName) => {
               setText(json);
               setApplied([]);

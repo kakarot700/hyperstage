@@ -424,10 +424,35 @@ async function main() {
     );
   }
 
-  // v2 exports: the .glb / .stl buttons produce downloads.
-  for (const [testId, ext] of [["export-glb", ".glb"], ["export-stl", ".stl"]]) {
-    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.getByTestId(testId).click()]);
-    check(download.suggestedFilename().endsWith(ext), `${testId} downloads a ${ext} file`);
+  // v2 + v3.3 exports: every model format button produces a real file of that format.
+  let citadelGlbPath = null;
+  for (const [testId, ext] of [["export-glb", ".glb"], ["export-gltf", ".gltf"], ["export-usda", ".usda"], ["export-obj", ".obj"], ["export-stl", ".stl"]]) {
+    const downloads = [];
+    const onDownload = (d) => downloads.push(d);
+    page.on("download", onDownload);
+    await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.getByTestId(testId).click()]);
+    if (ext === ".obj") await page.waitForFunction(() => true, null, { timeout: 1000 }).then(() => page.waitForTimeout(500));
+    page.off("download", onDownload);
+    const first = downloads[0];
+    const path = first === undefined ? null : await first.path();
+    const bytes = path === null ? Buffer.alloc(0) : readFileSync(path);
+    check(first !== undefined && first.suggestedFilename().endsWith(ext), `${testId} downloads a ${ext} file`);
+    if (ext === ".glb") {
+      const jsonLength = bytes.length >= 20 ? bytes.readUInt32LE(12) : 0;
+      const doc = jsonLength > 0 ? JSON.parse(bytes.subarray(20, 20 + jsonLength).toString("utf8")) : {};
+      check(bytes.readUInt32LE(0) === 0x46546c67 && (doc.extensionsUsed ?? []).includes("KHR_physics_rigid_bodies") && doc.extras?.HS_hyperstage?.format === "hyperstage-gltf", "Studio .glb carries KHR physics and the HS_hyperstage extension");
+      citadelGlbPath = join(tmpdir(), `hs-verify-${process.pid}-citadel.glb`);
+      writeFileSync(citadelGlbPath, bytes);
+    } else if (ext === ".gltf") {
+      const doc = JSON.parse(bytes.toString("utf8"));
+      check(doc.asset?.version === "2.0" && String(doc.buffers?.[0]?.uri ?? "").startsWith("data:application/octet-stream;base64,"), "Studio .gltf is glTF 2.0 JSON with an embedded buffer");
+    } else if (ext === ".usda") {
+      const text = bytes.toString("utf8");
+      check(text.startsWith("#usda 1.0") && text.includes('def PhysicsScene "physicsScene"') && text.includes("SphereLight"), "Studio .usda has the UsdPhysics scene and UsdLux lights");
+    } else if (ext === ".obj") {
+      const names = downloads.map((d) => d.suggestedFilename());
+      check(bytes.toString("utf8").includes("mtllib chrono-citadel.mtl") && names.includes("chrono-citadel.mtl"), `Studio .obj downloads with its .mtl (${names.join(", ")})`);
+    }
   }
   // Queue an extra .stl job, then Render All.
   await page.getByTestId("format-stl").click();
@@ -436,10 +461,35 @@ async function main() {
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="render-job"]')].every((j) => j.getAttribute("data-status") === "done"), null, { timeout: 30000 });
   const jobs = await page.locator('[data-testid="render-job"]').count();
   note(`render queue: ${jobs} jobs, last ${queued.suggestedFilename()}`);
-  check(jobs === 4 && queued.suggestedFilename() === "chrono-citadel.stl", "Deliver render queue lists 4 finished jobs (3 quick exports + Render All)");
+  check(jobs === 7 && queued.suggestedFilename() === "chrono-citadel.stl", "Deliver render queue lists 7 finished jobs (6 quick exports + Render All)");
   await page.getByTestId("format-html").click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(OUT, "resolve-deliver.png") });
+
+  // v3.3 Import .glb/.gltf: a generic Khronos model becomes placeholders; our own .glb comes back lossless.
+  {
+    const editorText = () =>
+      page.evaluate(() => {
+        const editor = document.querySelector('[data-testid="scene-editor"]');
+        return editor instanceof HTMLTextAreaElement ? editor.value : (editor?.textContent ?? "");
+      });
+    check((await page.getByTestId("import-model").isVisible()) && (await page.getByTestId("import-model-file").getAttribute("accept")) === ".glb,.gltf,model/gltf-binary,model/gltf+json", "top bar has an Import .glb/.gltf button");
+    const boxPath = join(ROOT, "packages", "interop", "test", "fixtures", "khronos", "Box.glb");
+    await page.getByTestId("import-model-file").setInputFiles(boxPath);
+    await page.waitForFunction(() => (document.querySelector('[data-testid="toast"]')?.textContent ?? "").includes("Imported Box.glb"), null, { timeout: 30000 });
+    await page.waitForFunction(() => (document.querySelector('[data-testid="project-title"]')?.textContent ?? "").includes("Box"), null, { timeout: 30000 });
+    check((await editorText()).includes("Box.glb#node"), "importing the Khronos Box.glb loads a generic scene with a gltf placeholder");
+    if (citadelGlbPath !== null) {
+      await page.getByTestId("import-model-file").setInputFiles(citadelGlbPath);
+      await page.waitForFunction(() => (document.querySelector('[data-testid="project-title"]')?.textContent ?? "").includes("Chrono Citadel"), null, { timeout: 60000 });
+      await page.waitForFunction(() => /VALID|ERROR|WARN/i.test(document.querySelector('[data-testid="lint-status"]')?.textContent ?? ""), null, { timeout: 120000 });
+      const toastText = (await page.getByTestId("toast").textContent()) ?? "";
+      check(toastText.includes("lossless") && ((await status())?.trim() ?? "") === "VALID", "re-importing the exported .glb restores Chrono Citadel losslessly and it lints VALID");
+      rmSync(citadelGlbPath, { force: true });
+    }
+    await goToPage("media");
+    check(await page.getByTestId("import-gltf").isVisible(), "Media page has an Import .glb/.gltf button");
+  }
 
   // Preset 8 (v3.2): Sky Archipelago, the generated big level. Edit view renders the instanced
   // world; the Deliver page's in-browser .html export plays standalone. Both canvases must be non-blank.

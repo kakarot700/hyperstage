@@ -16,7 +16,7 @@ export const PAGES: readonly PageTab[] = [
   { id: "edit", label: "Edit", testId: "page-edit", shortcut: "Shift+4", hint: "Scene tree, DSL, viewer, inspector and timeline" },
   { id: "nodes", label: "Nodes", testId: "page-nodes", shortcut: "Shift+5", hint: "Node graph of the scene" },
   { id: "physics", label: "Physics", testId: "page-physics", shortcut: "Shift+6", hint: "Diagnostics E01–E06, auto-fix and scopes" },
-  { id: "deliver", label: "Deliver", testId: "page-deliver", shortcut: "Shift+8", hint: "Render queue: .html / .glb / .stl" },
+  { id: "deliver", label: "Deliver", testId: "page-deliver", shortcut: "Shift+8", hint: "Render queue: .html / .glb / .gltf / .usda / .obj / .stl" },
 ];
 
 export const DEFAULT_PAGE: StudioPage = "edit";

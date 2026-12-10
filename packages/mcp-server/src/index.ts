@@ -10,7 +10,7 @@ import { z } from "zod";
 import { getRapier } from "@hyperstage/spatial-linter";
 import { loadThreeSources } from "./three-sources.js";
 import { EXAMPLE_CATEGORIES } from "./examples.js";
-import { CAD_FORMATS, compileAndLint, exportCad, exportHtml, getExamples, inspectBounds, simulatePhysics, testPlayability } from "./tools.js";
+import { CAD_FORMATS, SCENE_FORMATS, compileAndLint, exportCad, exportHtml, exportSceneFormat, getExamples, importSceneFile, inspectBounds, simulatePhysics, testPlayability } from "./tools.js";
 
 const log = (...args: unknown[]): void => {
   console.error("[hyperstage-mcp]", ...args);
@@ -109,6 +109,37 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
+    "hyperstage_export_scene_format",
+    {
+      title: "Export for engines / DCC tools (.glb / .gltf / .usda / .obj)",
+      description:
+        "Exports the scene for Blender, Unity, Unreal, Godot, three.js, Babylon.js, PlayCanvas, Omniverse, Maya. glb/gltf: glTF 2.0 with meshes, PBR materials, hierarchy, KHR_lights_punctual, cameras, KHR_physics_rigid_bodies + KHR_implicit_shapes (bodies, colliders, mass, friction, restitution, joints with limits and motors, trigger volumes), gameplay entities in extras.HS_hyperstage, door animations; validated with the Khronos glTF-Validator and re-importable losslessly. usda: OpenUSD text with UsdPhysics (RigidBodyAPI, MassAPI, CollisionAPI, joints, drives) and UsdLux. obj: OBJ + MTL (geometry only; returned in `companion`). FBX is not offered (proprietary); use glb or usda. glb data is base64, the text formats are UTF-8.",
+      inputSchema: {
+        sceneJson,
+        format: z.enum(SCENE_FORMATS).describe('"glb" (binary glTF), "gltf" (JSON glTF, embedded buffer), "usda" (OpenUSD text) or "obj" (+ .mtl)'),
+        rolloutTicks: z.number().int().min(1).max(3600).optional().describe("glb/gltf only: bake a deterministic Rapier rollout of this many 60 Hz ticks as an animation named 'rollout'"),
+      },
+    },
+    async (args) => guard(() => exportSceneFormat(args.sceneJson, args.format, args.rolloutTicks)),
+  );
+
+  server.registerTool(
+    "hyperstage_import_scene_file",
+    {
+      title: "Import a .glb / .gltf into a SceneAST",
+      description:
+        "Converts a glTF 2.0 file into a validated HyperStage SceneAST. HyperStage exports round-trip losslessly (nodes moved in a DCC tool keep their new transforms, see report.edited); generic glTF (any exporter) becomes gltf placeholder nodes with bounds and PBR factors, plus lights, cameras and KHR physics bodies. Pass a .glb as base64 or a .gltf as UTF-8 JSON. Set lint to also run the spatial linter.",
+      inputSchema: {
+        data: z.string().min(4).describe("File contents: base64 for .glb, UTF-8 JSON text for .gltf"),
+        encoding: z.enum(["base64", "utf8"]).describe('"base64" for .glb, "utf8" for .gltf'),
+        fileName: z.string().min(1).max(200).optional().describe("Original file name; used for placeholder urls and the scene name of generic files"),
+        lint: z.boolean().optional().describe("Also lint the imported scene"),
+      },
+    },
+    async (args) => guard(() => importSceneFile(args.data, args.encoding, args.fileName, args.lint ?? false)),
+  );
+
+  server.registerTool(
     "hyperstage_get_examples",
     {
       title: "Get canonical scene examples",
@@ -126,7 +157,7 @@ async function main(): Promise<void> {
   const server = createServer();
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  log("ready on stdio (7 tools)");
+  log("ready on stdio (9 tools)");
   // Warm the deterministic Rapier WASM in the background so the first lint is fast.
   getRapier().catch((error: unknown) => log("rapier init failed:", error instanceof Error ? error.message : String(error)));
 }

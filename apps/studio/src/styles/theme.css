@@ -2478,12 +2478,13 @@ code,
   width: calc(100% - 20px);
 }
 .hs-quick {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   padding: 8px 10px;
 }
 .hs-quick .hs-btn {
-  flex: 1;
+  justify-content: center;
 }
 .hs-deliver-preview {
   background: #19191b;

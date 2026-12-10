@@ -50,6 +50,7 @@ export function DeliverPage({ scene, resolved, queue, onQuickExport, onAddJob, o
             <span className="hs-prop-label">Name</span>
             <span className="hs-prop-value" data-testid="deliver-filename">
               {scene === null ? "—" : deliverFileName(scene.name, format, effectivePlayable, isGame)}
+              {format === "obj" && scene !== null ? " + .mtl" : ""}
             </span>
           </div>
           <div className="hs-prop">
@@ -77,15 +78,19 @@ export function DeliverPage({ scene, resolved, queue, onQuickExport, onAddJob, o
           </button>
           <div className="hs-section-head">Quick Export</div>
           <div className="hs-quick">
-            <button type="button" className="hs-btn" onClick={() => onQuickExport("html", playable)} disabled={disabled} data-testid="export">
-              <Icon name="render" size={14} /> .html
-            </button>
-            <button type="button" className="hs-btn" onClick={() => onQuickExport("glb", playable)} disabled={disabled} data-testid="export-glb">
-              <Icon name="render" size={14} /> .glb
-            </button>
-            <button type="button" className="hs-btn" onClick={() => onQuickExport("stl", playable)} disabled={disabled} data-testid="export-stl">
-              <Icon name="render" size={14} /> .stl
-            </button>
+            {DELIVER_FORMATS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className="hs-btn"
+                onClick={() => onQuickExport(f.id, playable)}
+                disabled={disabled}
+                data-testid={f.id === "html" ? "export" : `export-${f.id}`}
+                title={f.description}
+              >
+                <Icon name="render" size={14} /> .{f.id}
+              </button>
+            ))}
           </div>
         </div>
       </aside>

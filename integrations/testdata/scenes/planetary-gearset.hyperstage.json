@@ -1,0 +1,518 @@
+{
+  "name": "3D-Printable Planetary Gearset",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#08090A",
+  "nodes": [
+    {
+      "id": "print-bed",
+      "kind": "box",
+      "size": [
+        0.16,
+        0.004,
+        0.11
+      ],
+      "position": [
+        0,
+        -0.002,
+        0
+      ],
+      "material": "matte-concrete",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "carrier",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "cylinder",
+        "radiusTop": 0.024,
+        "radiusBottom": 0.024,
+        "height": 0.003
+      },
+      "tool": {
+        "kind": "cylinder",
+        "radiusTop": 0.003,
+        "radiusBottom": 0.003,
+        "height": 0.008
+      },
+      "snapTo": {
+        "target": "print-bed",
+        "face": "top",
+        "offset": [
+          -0.038,
+          0,
+          0
+        ]
+      },
+      "material": "brushed-metal",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "sun-gear",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "union",
+        "base": {
+          "kind": "csg",
+          "operation": "union",
+          "base": {
+            "kind": "csg",
+            "operation": "union",
+            "base": {
+              "kind": "csg",
+              "operation": "union",
+              "base": {
+                "kind": "cylinder",
+                "radiusTop": 0.008,
+                "radiusBottom": 0.008,
+                "height": 0.006
+              },
+              "tool": {
+                "kind": "box",
+                "size": [
+                  0.02,
+                  0.006,
+                  0.002827
+                ],
+                "rotationDeg": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            "tool": {
+              "kind": "box",
+              "size": [
+                0.02,
+                0.006,
+                0.002827
+              ],
+              "rotationDeg": [
+                0,
+                45,
+                0
+              ]
+            }
+          },
+          "tool": {
+            "kind": "box",
+            "size": [
+              0.02,
+              0.006,
+              0.002827
+            ],
+            "rotationDeg": [
+              0,
+              90,
+              0
+            ]
+          }
+        },
+        "tool": {
+          "kind": "box",
+          "size": [
+            0.02,
+            0.006,
+            0.002827
+          ],
+          "rotationDeg": [
+            0,
+            135,
+            0
+          ]
+        }
+      },
+      "tool": {
+        "kind": "cylinder",
+        "radiusTop": 0.0025,
+        "radiusBottom": 0.0025,
+        "height": 0.012
+      },
+      "snapTo": {
+        "target": "carrier",
+        "face": "top"
+      },
+      "material": "emissive-cyan",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "planet-1",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "union",
+        "base": {
+          "kind": "csg",
+          "operation": "union",
+          "base": {
+            "kind": "csg",
+            "operation": "union",
+            "base": {
+              "kind": "csg",
+              "operation": "union",
+              "base": {
+                "kind": "cylinder",
+                "radiusTop": 0.007,
+                "radiusBottom": 0.007,
+                "height": 0.006
+              },
+              "tool": {
+                "kind": "box",
+                "size": [
+                  0.018,
+                  0.006,
+                  0.002474
+                ],
+                "rotationDeg": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            "tool": {
+              "kind": "box",
+              "size": [
+                0.018,
+                0.006,
+                0.002474
+              ],
+              "rotationDeg": [
+                0,
+                45,
+                0
+              ]
+            }
+          },
+          "tool": {
+            "kind": "box",
+            "size": [
+              0.018,
+              0.006,
+              0.002474
+            ],
+            "rotationDeg": [
+              0,
+              90,
+              0
+            ]
+          }
+        },
+        "tool": {
+          "kind": "box",
+          "size": [
+            0.018,
+            0.006,
+            0.002474
+          ],
+          "rotationDeg": [
+            0,
+            135,
+            0
+          ]
+        }
+      },
+      "tool": {
+        "kind": "cylinder",
+        "radiusTop": 0.002,
+        "radiusBottom": 0.002,
+        "height": 0.012
+      },
+      "rotationDeg": [
+        0,
+        22.5,
+        0
+      ],
+      "snapTo": {
+        "target": "carrier",
+        "face": "top",
+        "offset": [
+          0.0196,
+          0,
+          0
+        ]
+      },
+      "material": "anodized-dark",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "planet-2",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "union",
+        "base": {
+          "kind": "csg",
+          "operation": "union",
+          "base": {
+            "kind": "csg",
+            "operation": "union",
+            "base": {
+              "kind": "csg",
+              "operation": "union",
+              "base": {
+                "kind": "cylinder",
+                "radiusTop": 0.007,
+                "radiusBottom": 0.007,
+                "height": 0.006
+              },
+              "tool": {
+                "kind": "box",
+                "size": [
+                  0.018,
+                  0.006,
+                  0.002474
+                ],
+                "rotationDeg": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            "tool": {
+              "kind": "box",
+              "size": [
+                0.018,
+                0.006,
+                0.002474
+              ],
+              "rotationDeg": [
+                0,
+                45,
+                0
+              ]
+            }
+          },
+          "tool": {
+            "kind": "box",
+            "size": [
+              0.018,
+              0.006,
+              0.002474
+            ],
+            "rotationDeg": [
+              0,
+              90,
+              0
+            ]
+          }
+        },
+        "tool": {
+          "kind": "box",
+          "size": [
+            0.018,
+            0.006,
+            0.002474
+          ],
+          "rotationDeg": [
+            0,
+            135,
+            0
+          ]
+        }
+      },
+      "tool": {
+        "kind": "cylinder",
+        "radiusTop": 0.002,
+        "radiusBottom": 0.002,
+        "height": 0.012
+      },
+      "rotationDeg": [
+        0,
+        142.5,
+        0
+      ],
+      "snapTo": {
+        "target": "carrier",
+        "face": "top",
+        "offset": [
+          -0.0098,
+          0,
+          0.016974
+        ]
+      },
+      "material": "anodized-dark",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "planet-3",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "union",
+        "base": {
+          "kind": "csg",
+          "operation": "union",
+          "base": {
+            "kind": "csg",
+            "operation": "union",
+            "base": {
+              "kind": "csg",
+              "operation": "union",
+              "base": {
+                "kind": "cylinder",
+                "radiusTop": 0.007,
+                "radiusBottom": 0.007,
+                "height": 0.006
+              },
+              "tool": {
+                "kind": "box",
+                "size": [
+                  0.018,
+                  0.006,
+                  0.002474
+                ],
+                "rotationDeg": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            "tool": {
+              "kind": "box",
+              "size": [
+                0.018,
+                0.006,
+                0.002474
+              ],
+              "rotationDeg": [
+                0,
+                45,
+                0
+              ]
+            }
+          },
+          "tool": {
+            "kind": "box",
+            "size": [
+              0.018,
+              0.006,
+              0.002474
+            ],
+            "rotationDeg": [
+              0,
+              90,
+              0
+            ]
+          }
+        },
+        "tool": {
+          "kind": "box",
+          "size": [
+            0.018,
+            0.006,
+            0.002474
+          ],
+          "rotationDeg": [
+            0,
+            135,
+            0
+          ]
+        }
+      },
+      "tool": {
+        "kind": "cylinder",
+        "radiusTop": 0.002,
+        "radiusBottom": 0.002,
+        "height": 0.012
+      },
+      "rotationDeg": [
+        0,
+        262.5,
+        0
+      ],
+      "snapTo": {
+        "target": "carrier",
+        "face": "top",
+        "offset": [
+          -0.0098,
+          0,
+          -0.016974
+        ]
+      },
+      "material": "anodized-dark",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "ring-gear",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "cylinder",
+        "radiusTop": 0.035,
+        "radiusBottom": 0.035,
+        "height": 0.006
+      },
+      "tool": {
+        "kind": "cylinder",
+        "radiusTop": 0.028,
+        "radiusBottom": 0.028,
+        "height": 0.012
+      },
+      "snapTo": {
+        "target": "print-bed",
+        "face": "top",
+        "offset": [
+          0.042,
+          0,
+          0
+        ]
+      },
+      "material": "brushed-metal",
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "key-light",
+      "kind": "light",
+      "position": [
+        0.12,
+        0.22,
+        0.16
+      ],
+      "intensity": 2.2,
+      "castShadow": true
+    },
+    {
+      "id": "hero-cam",
+      "kind": "camera",
+      "position": [
+        0.04,
+        0.12,
+        0.15
+      ],
+      "target": [
+        0,
+        0.004,
+        0
+      ],
+      "fov": 45,
+      "isHero": true
+    }
+  ]
+}

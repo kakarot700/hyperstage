@@ -1,0 +1,793 @@
+{
+  "name": "Chrono Citadel",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "skyColor": "#1a1430",
+  "prefabs": {
+    "ruined-pillar": [
+      {
+        "id": "plinth",
+        "kind": "box",
+        "size": [
+          1.3,
+          0.5,
+          1.3
+        ],
+        "position": [
+          0,
+          0.25,
+          0
+        ],
+        "material": {
+          "color": "#9a9384",
+          "roughness": 0.92,
+          "metalness": 0.04
+        },
+        "physics": {
+          "body": "static"
+        }
+      },
+      {
+        "id": "shaft",
+        "kind": "cylinder",
+        "radiusTop": 0.38,
+        "radiusBottom": 0.45,
+        "height": 3.6,
+        "position": [
+          0,
+          2.3,
+          0
+        ],
+        "material": {
+          "color": "#9a9384",
+          "roughness": 0.92,
+          "metalness": 0.04
+        },
+        "physics": {
+          "body": "static"
+        }
+      },
+      {
+        "id": "capital",
+        "kind": "box",
+        "size": [
+          1.2,
+          0.4,
+          1.2
+        ],
+        "position": [
+          0,
+          4.3,
+          0
+        ],
+        "material": {
+          "color": "#5f5a52",
+          "roughness": 0.95,
+          "metalness": 0.04
+        },
+        "physics": {
+          "body": "static"
+        }
+      }
+    ],
+    "temple-torch": [
+      {
+        "id": "post",
+        "kind": "cylinder",
+        "radiusTop": 0.07,
+        "radiusBottom": 0.1,
+        "height": 1.6,
+        "position": [
+          0,
+          0.8,
+          0
+        ],
+        "material": "anodized-dark",
+        "physics": {
+          "body": "static"
+        }
+      },
+      {
+        "id": "flame",
+        "kind": "sphere",
+        "radius": 0.18,
+        "position": [
+          0,
+          1.78,
+          0
+        ],
+        "material": {
+          "color": "#ffb347",
+          "roughness": 0.4,
+          "metalness": 0,
+          "emissive": "#ff8c1a",
+          "emissiveIntensity": 3
+        },
+        "physics": {
+          "body": "static"
+        }
+      },
+      {
+        "id": "glow",
+        "kind": "light",
+        "position": [
+          0,
+          2.1,
+          0
+        ],
+        "intensity": 1.2,
+        "color": "#ff9b3d"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "id": "valley-terrain",
+      "kind": "terrain",
+      "size": [
+        100,
+        3,
+        100
+      ],
+      "seed": 1337,
+      "roughness": 0.45,
+      "resolution": 40,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "material": {
+        "color": "#6f7a5c",
+        "roughness": 0.95,
+        "metalness": 0.02
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "citadel-plateau",
+      "kind": "box",
+      "size": [
+        30,
+        5.5,
+        30
+      ],
+      "position": [
+        0,
+        1.25,
+        -35
+      ],
+      "material": {
+        "color": "#5f5a52",
+        "roughness": 0.95,
+        "metalness": 0.04
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "gate-wall",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "box",
+        "size": [
+          30,
+          6,
+          1
+        ]
+      },
+      "tool": {
+        "kind": "box",
+        "size": [
+          4.2,
+          4.6,
+          1.4
+        ],
+        "position": [
+          0,
+          -0.7,
+          0
+        ]
+      },
+      "snapTo": {
+        "target": "citadel-plateau",
+        "face": "top",
+        "align": "max",
+        "offset": [
+          0,
+          0,
+          0
+        ]
+      },
+      "material": {
+        "color": "#9a9384",
+        "roughness": 0.92,
+        "metalness": 0.04
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "temple-shrine",
+      "kind": "csg",
+      "operation": "subtract",
+      "base": {
+        "kind": "csg",
+        "operation": "subtract",
+        "base": {
+          "kind": "csg",
+          "operation": "subtract",
+          "base": {
+            "kind": "csg",
+            "operation": "subtract",
+            "base": {
+              "kind": "box",
+              "size": [
+                10,
+                6,
+                8
+              ]
+            },
+            "tool": {
+              "kind": "box",
+              "size": [
+                8.8,
+                5.6,
+                6.8
+              ],
+              "position": [
+                0,
+                -0.4,
+                0
+              ]
+            }
+          },
+          "tool": {
+            "kind": "box",
+            "size": [
+              3,
+              4,
+              2
+            ],
+            "position": [
+              0,
+              -1,
+              4
+            ]
+          }
+        },
+        "tool": {
+          "kind": "cylinder",
+          "radiusTop": 1.5,
+          "radiusBottom": 1.5,
+          "height": 2,
+          "position": [
+            0,
+            1,
+            4
+          ],
+          "rotationDeg": [
+            90,
+            0,
+            0
+          ]
+        }
+      },
+      "tool": {
+        "kind": "box",
+        "size": [
+          2.4,
+          1.6,
+          2
+        ],
+        "position": [
+          -4.5,
+          0.6,
+          -1
+        ]
+      },
+      "snapTo": {
+        "target": "citadel-plateau",
+        "face": "top",
+        "offset": [
+          0,
+          0,
+          -8
+        ]
+      },
+      "material": {
+        "color": "#9a9384",
+        "roughness": 0.92,
+        "metalness": 0.04
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "gate-landing",
+      "kind": "box",
+      "size": [
+        8,
+        5.5,
+        5.6
+      ],
+      "position": [
+        0,
+        1.25,
+        -10.8
+      ],
+      "material": {
+        "color": "#5f5a52",
+        "roughness": 0.95,
+        "metalness": 0.04
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "id": "approach-ramp",
+      "kind": "ramp",
+      "size": [
+        13,
+        0.4,
+        4
+      ],
+      "angleDeg": 18.5488,
+      "rotationDeg": [
+        0,
+        90,
+        0
+      ],
+      "position": [
+        0,
+        1.7427,
+        -1.773
+      ],
+      "material": {
+        "color": "#5f5a52",
+        "roughness": 0.95,
+        "metalness": 0.04
+      },
+      "physics": {
+        "body": "static",
+        "friction": 1
+      }
+    },
+    {
+      "id": "drawbridge",
+      "kind": "box",
+      "size": [
+        4,
+        6,
+        0.4
+      ],
+      "position": [
+        0,
+        6.6,
+        -19.8
+      ],
+      "material": "warm-oak",
+      "physics": {
+        "body": "kinematic",
+        "friction": 1
+      }
+    },
+    {
+      "id": "lava-moat",
+      "kind": "box",
+      "size": [
+        8,
+        0.3,
+        6
+      ],
+      "position": [
+        0,
+        -0.1541,
+        -16.6
+      ],
+      "material": {
+        "color": "#ff4d00",
+        "roughness": 0.6,
+        "metalness": 0,
+        "emissive": "#ff3300",
+        "emissiveIntensity": 2.2
+      },
+      "physics": {
+        "body": "static"
+      }
+    },
+    {
+      "kind": "instance",
+      "id": "pillar-1",
+      "prefab": "ruined-pillar",
+      "position": [
+        -8,
+        -0.7115,
+        18
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "kind": "instance",
+      "id": "pillar-2",
+      "prefab": "ruined-pillar",
+      "position": [
+        8,
+        -1.0327,
+        18
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "kind": "instance",
+      "id": "pillar-3",
+      "prefab": "ruined-pillar",
+      "position": [
+        -8,
+        -0.4519,
+        8
+      ],
+      "rotationDeg": [
+        0,
+        12,
+        0
+      ]
+    },
+    {
+      "kind": "instance",
+      "id": "pillar-4",
+      "prefab": "ruined-pillar",
+      "position": [
+        8,
+        -0.9384,
+        8
+      ],
+      "rotationDeg": [
+        0,
+        -9,
+        0
+      ]
+    },
+    {
+      "kind": "instance",
+      "id": "pillar-5",
+      "prefab": "ruined-pillar",
+      "position": [
+        -14,
+        -0.48,
+        -4
+      ],
+      "rotationDeg": [
+        0,
+        25,
+        0
+      ]
+    },
+    {
+      "kind": "instance",
+      "id": "torch-1",
+      "prefab": "temple-torch",
+      "snapTo": {
+        "target": "citadel-plateau",
+        "face": "top",
+        "offset": [
+          -3,
+          0,
+          2.5
+        ]
+      }
+    },
+    {
+      "kind": "instance",
+      "id": "torch-2",
+      "prefab": "temple-torch",
+      "snapTo": {
+        "target": "citadel-plateau",
+        "face": "top",
+        "offset": [
+          3,
+          0,
+          2.5
+        ]
+      }
+    },
+    {
+      "kind": "instance",
+      "id": "torch-3",
+      "prefab": "temple-torch",
+      "snapTo": {
+        "target": "citadel-plateau",
+        "face": "top",
+        "offset": [
+          -6,
+          0,
+          -12
+        ]
+      }
+    },
+    {
+      "kind": "instance",
+      "id": "torch-4",
+      "prefab": "temple-torch",
+      "snapTo": {
+        "target": "citadel-plateau",
+        "face": "top",
+        "offset": [
+          6,
+          0,
+          -12
+        ]
+      }
+    },
+    {
+      "id": "spawn",
+      "kind": "spawn",
+      "position": [
+        0,
+        -0.8129,
+        30
+      ]
+    },
+    {
+      "id": "citadel-heart",
+      "kind": "goal",
+      "position": [
+        0,
+        5.2,
+        -43
+      ],
+      "radius": 1.4,
+      "requiredKeys": 3
+    },
+    {
+      "id": "sun",
+      "kind": "light",
+      "position": [
+        30,
+        40,
+        25
+      ],
+      "intensity": 2.6,
+      "color": "#ffe2b8",
+      "castShadow": true
+    },
+    {
+      "id": "rim",
+      "kind": "light",
+      "position": [
+        -30,
+        18,
+        -40
+      ],
+      "intensity": 0.8,
+      "color": "#7aa7ff"
+    },
+    {
+      "id": "hero-cam",
+      "kind": "camera",
+      "position": [
+        24,
+        16,
+        40
+      ],
+      "target": [
+        0,
+        2,
+        -6
+      ],
+      "fov": 55,
+      "isHero": true
+    }
+  ],
+  "player": {
+    "spawnId": "spawn",
+    "speed": 6,
+    "jumpImpulse": 6,
+    "maxHp": 100,
+    "cameraMode": "third-person",
+    "weapon": {
+      "cooldownMs": 250,
+      "damage": 20,
+      "projectileSpeed": 28
+    }
+  },
+  "entities": [
+    {
+      "kind": "pickup",
+      "id": "energy-key-west",
+      "item": "key",
+      "position": [
+        -26,
+        0.8045,
+        8
+      ]
+    },
+    {
+      "kind": "pickup",
+      "id": "energy-key-east",
+      "item": "key",
+      "position": [
+        27,
+        0.1427,
+        -4
+      ]
+    },
+    {
+      "kind": "pickup",
+      "id": "energy-key-sentinel",
+      "item": "key",
+      "position": [
+        10,
+        0.1263,
+        6
+      ]
+    },
+    {
+      "kind": "pickup",
+      "id": "health-orb-1",
+      "item": "health",
+      "value": 35,
+      "position": [
+        -12,
+        0.293,
+        20
+      ]
+    },
+    {
+      "kind": "pickup",
+      "id": "health-orb-2",
+      "item": "health",
+      "value": 35,
+      "position": [
+        14,
+        0.0757,
+        12
+      ]
+    },
+    {
+      "kind": "pickup",
+      "id": "chrono-coin-1",
+      "item": "coin",
+      "value": 10,
+      "position": [
+        -4,
+        0.4899,
+        20
+      ]
+    },
+    {
+      "kind": "pickup",
+      "id": "chrono-coin-2",
+      "item": "coin",
+      "value": 10,
+      "position": [
+        0,
+        0.445,
+        20
+      ]
+    },
+    {
+      "kind": "pickup",
+      "id": "chrono-coin-3",
+      "item": "coin",
+      "value": 10,
+      "position": [
+        4,
+        0.5057,
+        20
+      ]
+    },
+    {
+      "kind": "enemy",
+      "id": "sentinel-west",
+      "behavior": "patrol",
+      "position": [
+        -22,
+        0.9657,
+        6
+      ],
+      "patrolRadius": 4,
+      "aggroRadius": 11,
+      "speed": 2.6,
+      "maxHp": 60,
+      "damage": 15,
+      "radius": 0.6
+    },
+    {
+      "kind": "enemy",
+      "id": "sentinel-east",
+      "behavior": "patrol",
+      "position": [
+        23,
+        0.5662,
+        -2
+      ],
+      "patrolRadius": 4,
+      "aggroRadius": 11,
+      "speed": 2.6,
+      "maxHp": 60,
+      "damage": 15,
+      "radius": 0.6
+    },
+    {
+      "kind": "enemy",
+      "id": "sentinel-gate",
+      "behavior": "patrol",
+      "position": [
+        10,
+        0.5263,
+        6
+      ],
+      "patrolRadius": 4,
+      "aggroRadius": 11,
+      "speed": 2.6,
+      "maxHp": 60,
+      "damage": 15,
+      "radius": 0.6,
+      "dropItemId": "energy-key-sentinel"
+    },
+    {
+      "kind": "checkpoint",
+      "id": "landing-checkpoint",
+      "position": [
+        0,
+        4.9,
+        -10.8
+      ],
+      "radius": 1.6
+    },
+    {
+      "kind": "hazard",
+      "id": "moat-lava",
+      "position": [
+        0,
+        0.6959,
+        -16.6
+      ],
+      "size": [
+        8,
+        2.4,
+        6
+      ],
+      "damagePerSecond": 30
+    },
+    {
+      "kind": "door",
+      "id": "citadel-drawbridge",
+      "nodeId": "drawbridge",
+      "requiredKeys": 3,
+      "hinge": {
+        "pivot": [
+          0,
+          3.6,
+          -19.6
+        ],
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "angleDeg": 90
+      },
+      "openSeconds": 2.5
+    }
+  ]
+}

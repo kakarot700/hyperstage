@@ -1,9 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 
 const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "hyperstage-cli-"));
@@ -103,7 +104,8 @@ describe("hyperstage CLI", () => {
     expect(triangles).toBeGreaterThan(0);
     expect(stlBytes.length).toBe(84 + 50 * triangles);
 
-    expect(cli("export", p("arena.scene.json"), "-o", p("arena.obj")).status).toBe(2);
+    expect(cli("export", p("arena.scene.json"), "-o", p("arena.fbx")).stderr).toContain("FBX is proprietary");
+    expect(cli("export", p("arena.scene.json"), "-o", p("arena.xyz")).status).toBe(2);
     expect(cli("export", p("arena.scene.json"), "--format", "stl").status).toBe(0);
     expect(existsSync(join(work, "arena.stl"))).toBe(true);
   });
@@ -149,4 +151,108 @@ describe("hyperstage CLI", () => {
     }
     expect(cli("skills", "install", "--agents", "vim").status).toBe(2);
   });
+
+  it("export writes glTF / USDA / OBJ with physics and the .glb validates through import", () => {
+    expect(cli("init", p("rover.scene.json"), "--preset", "2").status).toBe(0);
+    const glb = cli("export", p("rover.scene.json"), "--format", "glb", "-o", p("rover.glb"));
+    expect(glb.status).toBe(0);
+    expect(glb.stdout).toMatch(/6 rigid bodies/);
+    expect(glb.stdout).toMatch(/5 joint\(s\)/);
+    const gltf = cli("export", p("rover.scene.json"), "--format", "gltf", "-o", p("rover.gltf"), "--rollout", "30");
+    expect(gltf.status).toBe(0);
+    expect(gltf.stdout).toMatch(/[1-9]\d* animation\(s\)/);
+    const doc = JSON.parse(readFileSync(p("rover.gltf"), "utf8")) as { asset: { version: string }; extensionsUsed: string[]; animations: { name: string }[] };
+    expect(doc.asset.version).toBe("2.0");
+    expect(doc.extensionsUsed).toContain("KHR_physics_rigid_bodies");
+    expect(doc.animations.some((a) => a.name === "rollout")).toBe(true);
+    const usda = cli("export", p("rover.scene.json"), "-o", p("rover.usda"));
+    expect(usda.status).toBe(0);
+    const usdText = readFileSync(p("rover.usda"), "utf8");
+    expect(usdText.startsWith("#usda 1.0")).toBe(true);
+    expect(usdText).toContain("PhysicsRevoluteJoint");
+    expect(cli("export", p("rover.scene.json"), "--format", "usd").status).toBe(0);
+    expect(existsSync(p("rover.usda"))).toBe(true);
+    const obj = cli("export", p("rover.scene.json"), "--format", "obj", "-o", p("rover.obj"));
+    expect(obj.status).toBe(0);
+    expect(readFileSync(p("rover.obj"), "utf8")).toContain("mtllib rover.mtl");
+    expect(readFileSync(p("rover.mtl"), "utf8")).toContain("newmtl ");
+  });
+
+  it("import turns a .glb back into the same scene and refuses to overwrite", () => {
+    const r = cli("import", p("rover.glb"), "-o", p("rover-back.scene.json"), "--json");
+    expect(r.status).toBe(0);
+    const report = JSON.parse(r.stdout) as { out: string; report: { mode: string; edited: string[] } };
+    expect(report.report.mode).toBe("hyperstage");
+    expect(report.report.edited).toEqual([]);
+    expect(JSON.parse(readFileSync(p("rover-back.scene.json"), "utf8"))).toEqual(JSON.parse(readFileSync(p("rover.scene.json"), "utf8")));
+    expect(cli("import", p("rover.glb"), "-o", p("rover-back.scene.json")).status).toBe(2);
+    const text = cli("import", p("rover.gltf"), "-o", p("rover-gltf.scene.json"), "--lint");
+    expect(text.stdout).toContain("imported");
+    expect(text.stdout).toMatch(/passes: resolve/);
+    expect(cli("import", p("rover.usda")).stderr).toContain(".glb or .gltf");
+    const khronos = fileURLToPath(new URL("../../interop/test/fixtures/khronos/Box.glb", import.meta.url));
+    const box = cli("import", khronos, "-o", p("box.scene.json"));
+    expect(box.status).toBe(0);
+    expect(box.stdout).toContain("generic");
+  });
+
+  it("bridge serves the scene over WebSocket, applies a patch and saves it to the file", async () => {
+    expect(cli("init", p("live.scene.json"), "--preset", "1").status).toBe(0);
+    const child = spawn(process.execPath, ["--conditions=source", "--import", "tsx", entry, "bridge", p("live.scene.json"), "--port", "0", "--no-lint"], {
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+    });
+    const exited = new Promise<number | null>((resolveExit) => child.on("exit", (code) => resolveExit(code)));
+    try {
+      const url = await new Promise<string>((resolveUrl, reject) => {
+        const timer = setTimeout(() => reject(new Error(`bridge did not start: ${stdout}`)), 60000);
+        const check = (): void => {
+          const m = /listening on (ws:\/\/[^\s]+)/.exec(stdout);
+          if (m?.[1] !== undefined) {
+            clearTimeout(timer);
+            resolveUrl(m[1]);
+          } else setTimeout(check, 50);
+        };
+        check();
+      });
+      const socket = new WebSocket(url);
+      const messages: { type: string; revision?: number; requestId?: string; scene?: { name: string } }[] = [];
+      socket.on("message", (data) => messages.push(JSON.parse(String(data)) as (typeof messages)[number]));
+      await new Promise<void>((resolveOpen, reject) => {
+        socket.once("open", () => resolveOpen());
+        socket.once("error", reject);
+      });
+      const waitFor = (pred: (m: (typeof messages)[number]) => boolean): Promise<(typeof messages)[number]> =>
+        new Promise((resolveMsg, reject) => {
+          const timer = setTimeout(() => reject(new Error(`timeout; got ${JSON.stringify(messages.map((m) => m.type))}`)), 20000);
+          const poll = (): void => {
+            const found = messages.find(pred);
+            if (found !== undefined) {
+              clearTimeout(timer);
+              resolveMsg(found);
+            } else setTimeout(poll, 20);
+          };
+          poll();
+        });
+      socket.send(JSON.stringify({ type: "hello", protocol: "hyperstage-bridge", version: 1, client: { name: "cli-test" } }));
+      expect(await waitFor((m) => m.type === "welcome")).toMatchObject({ revision: 0 });
+      expect((await waitFor((m) => m.type === "scene")).scene?.name).toContain("Broken Tower");
+      socket.send(JSON.stringify({ type: "patch", requestId: "move", baseRevision: 0, ops: [{ op: "set_transform", id: "block-1", position: [0, 5, 0] }] }));
+      expect(await waitFor((m) => m.type === "patched" && m.requestId === "move")).toMatchObject({ revision: 1 });
+      await new Promise((r) => setTimeout(r, 200));
+      const saved = JSON.parse(readFileSync(p("live.scene.json"), "utf8")) as { nodes: { id: string; position?: number[] }[] };
+      expect(saved.nodes.find((n) => n.id === "block-1")?.position).toEqual([0, 5, 0]);
+      expect(stdout).toContain("revision 1: patch by cli-test");
+      socket.close();
+    } finally {
+      child.kill("SIGTERM");
+    }
+    expect(await exited).toBe(0);
+    expect(stdout).toContain("bridge stopped");
+  }, 90000);
 });
+

@@ -1,19 +1,22 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command, InvalidArgumentError } from "commander";
 import { build } from "esbuild";
-import { ALL_PRESETS, compileJsx, exportGlb, exportStl, getPreset, isGameScene, isHyperElement, parseScene, parseSceneJson } from "@hyperstage/core";
+import { ALL_PRESETS, compileJsx, exportStl, getPreset, isGameScene, isHyperElement, parseScene, parseSceneJson } from "@hyperstage/core";
 import type { SceneAST } from "@hyperstage/core";
 import { autoFixScene, lintScene, simulateScene } from "@hyperstage/spatial-linter";
 import type { LintReport, SpatialDiagnostic } from "@hyperstage/spatial-linter";
 import { exportSceneHtml } from "@hyperstage/mcp-server/html-exporter";
 import { loadThreeSources } from "@hyperstage/mcp-server/three-sources";
+import { FBX_ALTERNATIVE_NOTE, clipFromFrames, exportGltf, exportObj, exportUsda, gltfJsonText, importGltf } from "@hyperstage/interop";
+import type { GltfExportOptions } from "@hyperstage/interop";
+import { BRIDGE_DEFAULT_PORT, BRIDGE_PROTOCOL, BRIDGE_PROTOCOL_VERSION, BridgeServer } from "@hyperstage/interop/bridge";
 
 export const VERSION = "3.2.0";
-export const EXPORT_FORMATS = ["html", "glb", "stl"] as const;
+export const EXPORT_FORMATS = ["html", "glb", "gltf", "usda", "obj", "stl"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 export const AGENT_TARGETS = ["hark", "openhands", "claude", "cursor"] as const;
 export type AgentTarget = (typeof AGENT_TARGETS)[number];
@@ -81,12 +84,20 @@ export async function loadScene(file: string): Promise<SceneAST> {
 export function resolveExportFormat(format: string | undefined, out: string | undefined): ExportFormat {
   const candidate = (format ?? (out === undefined ? "html" : extname(out).slice(1))).toLowerCase();
   if ((EXPORT_FORMATS as readonly string[]).includes(candidate)) return candidate as ExportFormat;
-  throw new Error(`Unsupported export format "${candidate}". Use one of: ${EXPORT_FORMATS.join(", ")} (or an -o path ending in .html, .glb or .stl)`);
+  if (candidate === "fbx") throw new Error(`FBX is not supported. ${FBX_ALTERNATIVE_NOTE}`);
+  if (candidate === "usd") return "usda";
+  throw new Error(`Unsupported export format "${candidate}". Use one of: ${EXPORT_FORMATS.join(", ")} (or an -o path ending in .html, .glb, .gltf, .usda, .obj or .stl)`);
 }
 
 function parseIntOption(value: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > 3600) throw new InvalidArgumentError("must be an integer between 1 and 3600");
+  return n;
+}
+
+function parsePort(value: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 65535) throw new InvalidArgumentError("must be an integer between 0 and 65535");
   return n;
 }
 
@@ -239,12 +250,15 @@ export function buildProgram(): Command {
 
   program
     .command("export")
-    .description("Export a scene: interactive standalone .html player, binary glTF 2.0 .glb, or watertight binary .stl")
+    .description(
+      "Export a scene: standalone .html player, glTF 2.0 (.glb / .gltf with KHR physics, lights and HS_hyperstage gameplay extras), USD (.usda with UsdPhysics + UsdLux), .obj + .mtl, or watertight binary .stl",
+    )
     .argument("<file>", "scene file (.json, .tsx or .jsx)")
-    .option("-o, --out <out>", "output file; its extension (.html, .glb, .stl) picks the format")
+    .option("-o, --out <out>", "output file; its extension (.html, .glb, .gltf, .usda, .obj, .stl) picks the format")
     .option("--format <format>", `one of ${EXPORT_FORMATS.join(", ")} (overrides the --out extension)`)
     .option("--title <title>", "HTML document title")
-    .action(async (file: string, opts: { out?: string; format?: string; title?: string }) => {
+    .option("--rollout <ticks>", "glb/gltf: also bake a Rapier rollout of this many 60 Hz ticks as a glTF animation", parseIntOption)
+    .action(async (file: string, opts: { out?: string; format?: string; title?: string; rollout?: number }) => {
       const format = resolveExportFormat(opts.format, opts.out);
       const scene = await loadScene(file);
       const base = file.replace(/(\.scene)?\.(json|tsx|jsx)$/i, "");
@@ -261,12 +275,145 @@ export function buildProgram(): Command {
         out(`✔ exported ${target} (${(html.length / 1024).toFixed(0)} KiB, ${kind}${lintNote})`);
         return;
       }
-      const result = format === "glb" ? exportGlb(scene) : exportStl(scene);
+      if (format === "glb" || format === "gltf") {
+        const options: GltfExportOptions = {};
+        if (opts.rollout !== undefined) {
+          const sim = await simulateScene(scene, opts.rollout);
+          options.clips = [clipFromFrames("rollout", sim.frames)];
+        }
+        const result = exportGltf(scene, options);
+        const bytes = format === "glb" ? result.glb : new TextEncoder().encode(gltfJsonText(result));
+        writeFileSync(target, bytes);
+        const st = result.stats;
+        out(
+          `✔ exported ${target} (${format}, ${bytes.length} bytes, ${st.nodes} node(s), ${st.meshes} mesh(es), ${st.triangles} triangles, ${st.rigidBodies} rigid bod${st.rigidBodies === 1 ? "y" : "ies"}, ${st.colliders} collider(s), ${st.joints} joint(s), ${st.lights} light(s), ${st.animations} animation(s))`,
+        );
+        return;
+      }
+      if (format === "usda") {
+        const result = exportUsda(scene);
+        writeFileSync(target, result.text);
+        const st = result.stats;
+        out(`✔ exported ${target} (usda, ${result.text.length} bytes, ${st.prims} prim(s), ${st.meshes} mesh(es), ${st.rigidBodies} rigid bod${st.rigidBodies === 1 ? "y" : "ies"}, ${st.colliders} collider(s), ${st.joints} joint(s), ${st.lights} light(s))`);
+        return;
+      }
+      if (format === "obj") {
+        const mtlPath = target.replace(/\.obj$/i, "") + ".mtl";
+        const result = exportObj(scene, { mtlFileName: basename(mtlPath) });
+        writeFileSync(target, result.obj);
+        writeFileSync(mtlPath, result.mtl);
+        const st = result.stats;
+        out(`✔ exported ${target} + ${mtlPath} (obj, ${st.objects} object(s), ${st.vertices} vertices, ${st.triangles} triangles, ${st.materials} material(s); no physics/lights in OBJ, use .glb or .usda for those)`);
+        return;
+      }
+      const result = exportStl(scene);
       writeFileSync(target, result.bytes);
       const [x, y, z] = result.stats.boundsMm;
       out(
         `✔ exported ${target} (${format}, ${result.bytes.length} bytes, ${result.stats.meshes} mesh(es), ${result.stats.triangles} triangles, ${x.toFixed(1)} x ${y.toFixed(1)} x ${z.toFixed(1)} mm)`,
       );
+    });
+
+  program
+    .command("import")
+    .description("Import a glTF 2.0 file (.glb / .gltf) into a HyperStage scene JSON (lossless for HyperStage exports; generic files become placeholders, lights, cameras and KHR physics)")
+    .argument("<file>", ".glb or .gltf file")
+    .option("-o, --out <out>", "output scene file (default <name>.scene.json)")
+    .option("-f, --force", "overwrite an existing output file", false)
+    .option("--lint", "run the spatial linter on the imported scene (exit 1 when invalid)", false)
+    .option("--json", "print the import report as JSON", false)
+    .action(async (file: string, opts: { out?: string; force: boolean; lint: boolean; json: boolean }) => {
+      const path = resolve(file);
+      if (!existsSync(path)) throw new Error(`File not found: ${path}`);
+      const ext = extname(path).toLowerCase();
+      if (ext !== ".glb" && ext !== ".gltf") throw new Error(`hyperstage import reads .glb or .gltf files, got "${ext || "no extension"}"`);
+      const bytes = new Uint8Array(readFileSync(path));
+      const result = importGltf(ext === ".gltf" ? new TextDecoder().decode(bytes) : bytes, { sourceName: basename(path) });
+      const target = resolve(opts.out ?? path.replace(/\.(glb|gltf)$/i, ".scene.json"));
+      if (existsSync(target) && !opts.force) throw new Error(`${target} already exists (use --force to overwrite)`);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, `${JSON.stringify(result.scene, null, 2)}\n`);
+      const report = opts.lint ? await lintScene(result.scene) : undefined;
+      if (opts.json) {
+        out(JSON.stringify({ out: target, report: result.report, lint: report === undefined ? undefined : { valid: report.valid, diagnostics: report.diagnostics } }));
+      } else {
+        const r = result.report;
+        out(`✔ imported ${path} -> ${target} (${r.mode}: ${r.nodes} node(s), ${r.meshes} mesh(es), ${r.lights} light(s), ${r.cameras} camera(s), ${r.bodies} moving bod${r.bodies === 1 ? "y" : "ies"})`);
+        if (r.edited.length > 0) out(`  edited in the file (new transforms taken): ${r.edited.join(", ")}`);
+        if (r.added.length > 0 && r.mode === "hyperstage") out(`  added in the file: ${r.added.join(", ")}`);
+        for (const w of r.warnings) out(`  warning: ${w}`);
+        if (report !== undefined) printReport(result.scene.name, report);
+      }
+      if (report !== undefined) process.exitCode = report.valid ? 0 : 1;
+    });
+
+  program
+    .command("bridge")
+    .description(`Run the live-link bridge: a WebSocket server (${BRIDGE_PROTOCOL} v${BRIDGE_PROTOCOL_VERSION}, docs/bridge-protocol.md) that Blender, Godot, Unity, Unreal and web clients connect to`)
+    .argument("<file>", "scene file (.json, .tsx or .jsx)")
+    .option("-p, --port <port>", `TCP port (0 = any free port)`, parsePort, BRIDGE_DEFAULT_PORT)
+    .option("--host <host>", "interface to bind (the bridge has no authentication; keep it local)", "127.0.0.1")
+    .option("--out <file>", "where accepted changes are written (default: the scene file itself when it is .json)")
+    .option("--no-write", "keep changes in memory only")
+    .option("--no-watch", "do not reload the scene when the file changes on disk")
+    .option("--no-lint", "do not push lint results")
+    .option("-t, --ticks <ticks>", "ticks simulated for play (60 Hz)", parseIntOption, 600)
+    .action(async (file: string, opts: { port: number; host: string; out?: string; write: boolean; watch: boolean; lint: boolean; ticks: number }) => {
+      const source = resolve(file);
+      const scene = await loadScene(source);
+      const isJson = extname(source).toLowerCase() === ".json";
+      const writeTarget = opts.write ? (opts.out !== undefined ? resolve(opts.out) : isJson ? source : undefined) : undefined;
+      let lastWritten = isJson ? readFileSync(source, "utf8") : "";
+      const server = await BridgeServer.start({
+        scene,
+        port: opts.port,
+        host: opts.host,
+        lint: opts.lint,
+        playTicks: opts.ticks,
+        log: (message) => out(`  ${message}`),
+        onSceneChange: (next, revision, origin, by) => {
+          if (writeTarget !== undefined && origin !== "server") {
+            lastWritten = `${JSON.stringify(next, null, 2)}\n`;
+            writeFileSync(writeTarget, lastWritten);
+          }
+          out(`  revision ${revision}: ${origin} by ${by}${writeTarget !== undefined && origin !== "server" ? ` -> ${writeTarget}` : ""}`);
+        },
+      });
+      out(`✔ HyperStage bridge listening on ${server.url} (${BRIDGE_PROTOCOL} v${BRIDGE_PROTOCOL_VERSION}, scene "${scene.name}", ${writeTarget === undefined ? "changes kept in memory" : `changes saved to ${writeTarget}`})`);
+      let watcher: ReturnType<typeof watch> | undefined;
+      if (opts.watch) {
+        let pending: ReturnType<typeof setTimeout> | undefined;
+        watcher = watch(source, () => {
+          if (pending !== undefined) clearTimeout(pending);
+          pending = setTimeout(() => {
+            void (async () => {
+              try {
+                if (isJson) {
+                  const text = readFileSync(source, "utf8");
+                  if (text === lastWritten) return;
+                  lastWritten = text;
+                }
+                const next = await loadScene(source);
+                const revision = server.setScene(next);
+                out(`  reloaded ${source} (revision ${revision})`);
+              } catch (error) {
+                err(`  reload failed: ${error instanceof Error ? error.message : String(error)}`);
+              }
+            })();
+          }, 100);
+        });
+      }
+      await new Promise<void>((resolveStop) => {
+        const stop = (): void => {
+          watcher?.close();
+          void server.close().then(() => {
+            out("✔ bridge stopped");
+            resolveStop();
+          });
+        };
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+      });
     });
 
   const skills = program.command("skills").description("Agent skill packs");
