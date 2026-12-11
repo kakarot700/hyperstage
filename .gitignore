@@ -11,3 +11,7 @@ coverage/
 
 # verification/ is committed (screenshots + log); only scratch files are ignored.
 /verification/*.tmp
+
+__pycache__/
+*.pyc
+.pytest_cache/
